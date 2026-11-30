@@ -52,7 +52,7 @@ Treat the `ES1:` blob exactly like a live private key / wallet backup:
 
 | # | Item | Required? | What it is |
 |---|------|-----------|------------|
-| 1 | **Encrypted seed blob** (`ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:10000`) | **Yes** | Your whole seed, encrypted with the payment password. This is the thing *btcrecover* decrypts. |
+| 1 | **Encrypted seed blob** (`ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:<iterations>`) | **Yes** | Your whole seed, encrypted with the payment password. This is the thing *btcrecover* decrypts. |
 | 2 | **Your best guess at the payment password** | **Yes** (in practice) | The known-mostly-correct password. The search is built *around* this (one character off, extra/missing character, wrong case, etc.). |
 | 3 | **Escrow index** `i` (`contract.escrow.index`) | Optional | Lets you re-derive the per-contract key (`m/i`) once the password is found, to double-check it against the on-chain escrow. |
 | 4 | **Escrow / multisig address** for the contract | Optional | A second confirmation target — the recovered key's pubkey should appear in that address's 2-of-3 witness script. |
@@ -64,21 +64,24 @@ recovered seed maps to the specific contract you care about.
 
 ### What the blob looks like ###
 
-The blob is a single ASCII string with four colon-separated fields and a fixed
-`ES1` / `pbkdf2` / `10000` template:
+The blob is a single ASCII string with five colon-separated fields:
 
 ```
-ES1:9f3c...a1:7b22...e4:pbkdf2:10000
+ES1:9f3c...a1:7b22...e4:pbkdf2:310000
     └ ciphertext ┘ └ salt ┘ │       │
-    (hex)          (hex)    │       └ iteration count (fixed 10000)
-                            └ KDF name (fixed pbkdf2)
+    (hex)          (hex)    │       └ PBKDF2 iteration count
+                            └ KDF name (always "pbkdf2")
 ```
+
+> **The iteration count is not fixed.** HodlHodl's public API docs show `10000`,
+> but the current live site uses **`310000`**. *btcrecover* reads whatever count
+> is in your blob, so just copy the string verbatim — don't "correct" the number.
 
 You can sanity-check that you've grabbed the right string with this pattern
 (it must match in full):
 
 ```
-^ES1:[a-f0-9]+:[a-f0-9]+:pbkdf2:10000$
+^ES1:[a-f0-9]+:[a-f0-9]+:pbkdf2:[0-9]+$
 ```
 
 If the string you found matches that regex, you have the correct item.
@@ -87,59 +90,72 @@ If the string you found matches that regex, you have the correct item.
 
 ## How to get the encrypted seed blob ##
 
-The seed is encrypted in your browser, so the `ES1:` blob exists wherever
-HodlHodl keeps your client-side key material. In order of convenience, try:
+**Key fact:** the encrypted seed is stored **once, on your account** — not per
+offer or per contract. You create it the first time you set a payment password,
+and HodlHodl keeps it on your user profile. Every escrow key is later derived
+from that same seed (at path `m/i`), so **you only need to grab the blob once**,
+and you can do it any time from an existing account — you do not have to catch it
+during offer creation.
 
-### Method A — Your saved key backup ###
+Internally the HodlHodl web app stores it with `POST users/me/encrypted_seed` and
+reads it back from **`GET /api/frontend/users/me`** (cookie-authenticated), where
+it appears as the `encrypted_seed` field of your `user` object. That is the thing
+to retrieve. (The public, API-key-authenticated endpoint `GET /api/v1/users/me`
+exposes the same field for programmatic access.)
 
-When you first set up keys, HodlHodl prompts you to **save/export an encrypted
-backup of your private key(s)**. If you saved that file or text, open it and look
-for the `ES1:...:pbkdf2:10000` string. This is the easiest source and requires no
-login.
+### Method A — Open the URL directly (easiest) ###
 
-### Method B — Browser storage (while logged in) ###
+While logged in, paste this straight into your browser's address bar:
 
-The encrypted seed is cached in your browser for the account/contract.
-
- 1. Log in to HodlHodl in the browser you normally use, and open the relevant
-    contract page.
- 2. Open the browser **Developer Tools** (F12 or Ctrl-Shift-I).
- 3. Go to the **Application** (Chrome/Edge) or **Storage** (Firefox) tab, and
-    look through **Local Storage** and **IndexedDB** for the HodlHodl origin.
- 4. Search the stored values for the text `ES1:` — copy the full matching string.
-
-A quick way to search everything at once is to paste this into the DevTools
-**Console** while on the HodlHodl tab (it only *reads* local storage; it sends
-nothing):
-
-```javascript
-Object.entries(localStorage)
-  .filter(([k, v]) => /ES1:[a-f0-9]+:[a-f0-9]+:pbkdf2:10000/.test(v))
-  .forEach(([k, v]) => console.log(k, '=>', v.match(/ES1:[a-f0-9]+:[a-f0-9]+:pbkdf2:10000/)[0]));
+```
+https://hhtestnet.com/api/frontend/users/me
 ```
 
-### Method C — Capture it from the API response ###
+(On mainnet, use `https://hodlhodl.com/api/frontend/users/me`.) Your session
+cookie authenticates automatically, so the page returns JSON. Press Ctrl-F, search
+for `encrypted_seed`, and copy the whole `ES1:…:pbkdf2:<iterations>` value. No
+developer tools needed.
 
-The encrypted seed is delivered to your browser by HodlHodl's API when you load a
-contract. With DevTools open on the **Network** tab, (re)load the contract page,
-click the contract/escrow request (JSON), and search the response for `ES1:`.
-HodlHodl's [API](https://hodlhodl.com/api/docs) also exposes contract data to an
-authenticated API key if you prefer to pull it programmatically — look for the
-encrypted-seed field in the contract object, and the `escrow.index` value (item 3
-above) in the same response.
+### Method B — Network tab (if the direct URL is blocked) ###
 
-> **Note:** The exact localStorage keys and JSON field names are not pinned down
-> in HodlHodl's public docs and may change over time. Don't rely on a specific
-> key name — rely on the self-identifying `ES1:...:pbkdf2:10000` **format**. If
-> you find a string in that format, it's the right one.
+ 1. Log in to HodlHodl and open any page while signed in.
+ 2. Open **Developer Tools** (F12 or Ctrl-Shift-I) → **Network** tab.
+ 3. Reload the page, then type `users/me` into the Network filter box.
+ 4. Click the `/api/frontend/users/me` request → **Response** (or **Preview**),
+    and find `"encrypted_seed": "ES1:…:pbkdf2:310000"`. Copy the whole `ES1:`
+    string.
+
+### Method C — Console one-liner (logged in) ###
+
+On a logged-in HodlHodl tab, open **Console** and run (this only *reads* your own
+profile over your existing session cookie; it sends nothing anywhere):
+
+```javascript
+fetch('/api/frontend/users/me', { credentials: 'include' })
+  .then(r => r.json())
+  .then(d => console.log((d.user || d).encrypted_seed));
+```
+
+If your instance serves its API from a different path/host, use Method A to see
+the exact request URL. Whatever the transport, you are looking for the
+self-identifying `ES1:…:pbkdf2:<iterations>` string — if you found one, it's the
+right item.
+
+### At creation time ###
+
+When you *first* set the payment password, the same blob goes out in the body of
+the `POST users/me/encrypted_seed` request (alongside `xpub` and
+`client_ark_pubkey`). You can grab it there too via the Network tab — but Method A
+above is simpler because it works at any time afterward.
 
 ### If you can only find the raw pieces ###
 
 Some exports/responses may present the ciphertext and salt separately rather than
-as a single `ES1:` string. If so, reassemble them in this exact order:
+as a single `ES1:` string. If so, reassemble them in this exact order (using the
+real iteration count from your data, e.g. `310000`):
 
 ```
-ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:10000
+ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:<iterations>
 ```
 
 where `<ciphertext_hex>` already includes the 12-byte IV at the front and the
@@ -149,25 +165,29 @@ where `<ciphertext_hex>` already includes the 12-byte IV at the front and the
 
 ## How the recovery works (technical reference) ##
 
-For anyone implementing or verifying the search, the scheme (per HodlHodl's
-[API docs](https://hodlhodl.com/api/docs)) is:
+For anyone implementing or verifying the search, HodlHodl's client (SJCL-based)
+does the following — confirmed against both their published API-docs test vector
+and a live testnet wallet:
 
- 1. **Key derivation:** `aesKey = PBKDF2-HMAC-SHA256(password, salt, dkLen=16, iterations=10000)`
-    — a 16-byte (AES-128) key. `salt` is the `<salt_hex>` field.
+ 1. **Key derivation:** `aesKey = PBKDF2-HMAC-SHA256(password, salt, dkLen=16, iterations)`
+    — a 16-byte (AES-128) key. `salt` is the decoded `<salt_hex>` field, and
+    `iterations` is the number in the blob (**read it from the blob**; the docs
+    show `10000`, the live site uses `310000`). The password is fed as raw UTF-8
+    with no Unicode normalization.
  2. **Decryption:** `AES-128-GCM`, where the **IV is the first 12 bytes** of the
     ciphertext field and the **auth tag is the last 16 bytes**. If the tag does
     not verify, the password is wrong. This tag check is the password oracle —
     there are no false positives, unlike heuristic (non-authenticated) wallets.
- 3. **Secondary check (optional):** HodlHodl also stores the salt such that
-    `salt == HMAC-SHA256(password, seed)[:16]`. This can only be evaluated after a
-    successful decryption (it needs the plaintext seed), so it serves as a second
-    confirmation, not as the primary search oracle.
- 4. **Seed → key:** the decrypted value is a BIP32 seed (recommended 64 bytes).
-    The per-contract key is derived at path `m/i`, where `i` is
+ 3. **Secondary check:** HodlHodl also sets the salt to
+    `HMAC-SHA256(password, seed)[:16]`, so after a successful decrypt the app
+    re-checks `salt == HMAC-SHA256(password, decrypted_seed)[:16]`. It needs the
+    plaintext seed, so it's a second confirmation, not the primary search oracle.
+ 4. **Seed → key:** the decrypted value is a BIP32 seed (64 bytes). The
+    per-contract key is derived at path `m/i`, where `i` is
     `contract.escrow.index`.
 
-Because the work factor is only 10,000 PBKDF2-SHA256 iterations, guesses are
-cheap — this is a fast search, well suited to the typo/tokenlist tooling.
+The work factor (310,000 PBKDF2-SHA256 iterations on the live site) is still
+modest, so a typo-sized search runs quickly on a CPU.
 
 ----------
 
@@ -205,7 +225,7 @@ co-sign the escrow release).
 
 ## Quick collection checklist ##
 
- - [ ] Found a string matching `^ES1:[a-f0-9]+:[a-f0-9]+:pbkdf2:10000$` and saved
+ - [ ] Found a string matching `^ES1:[a-f0-9]+:[a-f0-9]+:pbkdf2:[0-9]+$` and saved
        it to a plain text file.
  - [ ] Wrote down your best guess at the payment password (and any variants you
        think are plausible).

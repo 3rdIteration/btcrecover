@@ -3727,21 +3727,24 @@ class WalletHodlHodl(object):
     _using_extract = False
 
     # HodlHodl (https://hodlhodl.com) stores each user's BIP32 seed encrypted with a
-    # client-side "payment password". The encrypted blob is a single ASCII string:
+    # client-side "payment password" using SJCL. The encrypted blob is a single ASCII
+    # string:
     #
-    #     ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:10000
+    #     ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:<iterations>
     #
     #   * ciphertext_hex = 12-byte AES-GCM IV  ||  AES-128-GCM ciphertext  ||  16-byte GCM tag
     #   * salt_hex       = PBKDF2 salt (HodlHodl also sets it to HMAC-SHA256(password, seed)[:16])
     #
-    # Key derivation:  aesKey = PBKDF2-HMAC-SHA256(password, salt, dkLen=16, iterations=10000)
+    # Key derivation:  aesKey = PBKDF2-HMAC-SHA256(password, salt, dkLen=16, iterations)
+    # The iteration count is read from the blob (the public API docs show 10000, but the
+    # current live site uses 310000), so do NOT hard-code it.
     # A wrong password simply fails AES-128-GCM authentication, so the GCM tag is a
     # self-contained password oracle with no false positives (unlike heuristic wallets).
     #
     # NOTE: unlike most btcrecover wallets, this blob is the *entire encrypted seed* -
     # recovering the password yields the actual signing key. It must be treated as
     # sensitive key material and never shared.
-    _blob_re = re.compile(r"ES1:([0-9a-fA-F]+):([0-9a-fA-F]+):pbkdf2:10000")
+    _blob_re = re.compile(r"ES1:([0-9a-fA-F]+):([0-9a-fA-F]+):pbkdf2:([0-9]+)")
 
     def data_extract_id():
         return "hh"
@@ -3755,7 +3758,7 @@ class WalletHodlHodl(object):
             return False
         return WalletHodlHodl._blob_re.search(data) is not None
 
-    def __init__(self, loading=False):
+    def __init__(self, iter_count, loading=False):
         assert loading, 'use load_from_* to create a ' + self.__class__.__name__
         pbkdf2_library_name = load_pbkdf2_library().__name__
         aes_library_name    = load_aes256_library().__name__
@@ -3763,9 +3766,9 @@ class WalletHodlHodl(object):
             error_exit("HodlHodl recovery requires PyCryptodome (for AES-GCM); the pure-python AES fallback is not supported")
         global normalize
         from unicodedata import normalize
-        self._iter_count = 10000
+        self._iter_count = iter_count
         self._passwords_per_second = 400000 if pbkdf2_library_name == "hashlib" else 100000
-        self._passwords_per_second /= self._iter_count
+        self._passwords_per_second /= iter_count
         if aes_library_name != "Crypto" and self._passwords_per_second > 2000:
             self._passwords_per_second = 2000
 
@@ -3780,18 +3783,21 @@ class WalletHodlHodl(object):
     def passwords_per_seconds(self, seconds):
         return max(int(round(self._passwords_per_second * seconds)), 1)
 
-    # Build a wallet object from an "ES1:...:pbkdf2:10000" blob (found anywhere in text)
+    # Build a wallet object from an "ES1:...:pbkdf2:<iterations>" blob (found anywhere in text)
     @classmethod
     def _from_blob(cls, blob_text):
         match = cls._blob_re.search(blob_text)
         if not match:
-            raise ValueError("not a recognizable HodlHodl 'ES1:...:pbkdf2:10000' encrypted-seed blob")
+            raise ValueError("not a recognizable HodlHodl 'ES1:...:pbkdf2:<iterations>' encrypted-seed blob")
         ciphertext_field = binascii.unhexlify(match.group(1))
         salt             = binascii.unhexlify(match.group(2))
+        iter_count       = int(match.group(3))
+        if iter_count < 1:
+            raise ValueError("HodlHodl blob has a non-positive PBKDF2 iteration count")
         # ciphertext_field must hold at least the 12-byte IV, >=1 byte of ciphertext, and the 16-byte tag
         if len(ciphertext_field) < 12 + 1 + 16:
             raise ValueError("HodlHodl ciphertext is too short to contain IV + data + GCM tag")
-        self = cls(loading=True)
+        self = cls(iter_count, loading=True)
         self.iv         = ciphertext_field[:12]
         self.ciphertext = ciphertext_field[12:-16]
         self.auth_tag   = ciphertext_field[-16:]

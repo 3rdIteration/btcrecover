@@ -1571,9 +1571,19 @@ class Test07WalletDecryption(unittest.TestCase):
     def test_metamask_JSON_Android_cpu(self):
         self.wallet_tester("metamask.android.persist-root")
 
+    # Synthetic vector at the current live-site work factor (310000 PBKDF2 iters);
+    # together with the official 10000-iter vector below this checks that the
+    # iteration count is parsed from the blob rather than hard-coded.
     @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
     def test_hodlhodl_cpu(self):
         self.wallet_tester("hodlhodl-seed.txt")
+
+    # HodlHodl's own published test vector from https://hodlhodl.com/api/docs
+    # (payment password "gg5GvNZAwgWQeVS"); confirms the AES-128-GCM / PBKDF2
+    # path against real data, not just a self-generated fixture.
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    def test_hodlhodl_official_vector_cpu(self):
+        self.wallet_tester("hodlhodl-seed-real.txt", correct_pass="gg5GvNZAwgWQeVS")
 
     def test_bitcoincore_pywallet(self):
         self.wallet_tester("bitcoincore-pywallet-dumpwallet.txt")
