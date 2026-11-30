@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../donate/" class="md-tabs__link">
         
   
@@ -1444,6 +1463,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -1792,6 +1839,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../donate/" class="md-nav__link">
         
   
@@ -1837,7 +1911,16 @@
 <h3 id="memory">Memory</h3>
 <p>When <em>btcrecover</em> starts, it's first task is to count all the passwords it's about to try, looking for and recording duplicates for future reference (so that no password is tried twice) and also so it can display an ETA. This duplicate checking can take <strong>a lot</strong> of memory, depending on how many passwords need to be counted, but in some circumstances it can also save a lot of time. If <em>btcrecover</em> appears to hang after displaying the <code>Counting passwords ...</code> message, or if it outright crashes, try running it again with the <code>--no-dupchecks</code> option. After this initial counting phase, it doesn't use up much RAM as it searches through passwords.</p>
 <p>Although this initial counting phase can be skipped by using the <code>--no-eta</code> option, it's not recommended. If you do use <code>--no-eta</code>, it's highly recommended that you also use <code>--no-dupchecks</code> at the same time.</p>
-<p>Before the main search begins <em>btcrecover</em> also runs a short benchmark to estimate how quickly passwords or seeds can be checked. This can take a noticeable amount of time for some wallet types, so a message is displayed while it runs. By default the benchmark stops after about 30 seconds, but if you want to shorten or skip this step you can supply <code>--pre-start-seconds &lt;seconds&gt;</code> to limit how long the benchmark runs (use <code>0</code> to skip it entirely) or <code>--skip-pre-start</code>. Skipping the benchmark may reduce the accuracy of the reported ETA.</p>
+<p>Before the main search begins <em>btcrecover</em> runs a short benchmark to estimate how
+quickly passwords or seeds can be checked. The timed measurement normally targets
+about 0.5 seconds, with additional time for setup and warm-up. A single slow batch
+can exceed that target. Use <code>--pre-start-seconds &lt;seconds&gt;</code> with a value below 0.5
+to shorten the timed measurement, or use <code>--pre-start-seconds 0</code> or
+<code>--skip-pre-start</code> to skip ETA calibration. Skipping it may reduce ETA accuracy.</p>
+<p>This calibration is separate from <a href="../GPU_Acceleration/#automatic-backend-selection-default">automatic backend selection</a>.
+<code>--skip-pre-start</code> does not disable the CPU/GPU comparison performed by
+<code>--backend auto</code>. To avoid both benchmarks, select an explicit backend, such as
+<code>--backend cpu</code>, and add <code>--skip-pre-start</code>.</p>
 <p>You may want to always use a single <code>--no-dupchecks</code> option when working with MultiBit Classic or Electrum wallets because the duplicate checking can actually decrease CPU efficiency (and always decreases memory efficiency) with these wallets in many cases.</p>
 <p>If you specify <code>--no-dupchecks</code> more than once, it will disable even more of the duplicate checking logic:</p>
 <ul>
@@ -1898,6 +1981,11 @@
           <img src="https://avatars.githubusercontent.com/u/2966862?v=4&size=72" alt="gurnec">
         </a>
       
+        <a href="https://github.com/claude" class="md-author" title="@claude">
+          
+          <img src="https://avatars.githubusercontent.com/u/81847?u=577eaff0520b33aadc0f9fb6d11f5cdb2dd9486e&v=4&size=72" alt="Claude">
+        </a>
+      
       
       
     </nav>
@@ -1922,7 +2010,7 @@
       
 <ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
     Page Contributors
-    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">gurnec - </a></li></ul>
+    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">gurnec - </a></li><li><a href="" data-bi-name="contributorprofile">Claude - </a></li></ul>
 </ul>
 <footer class="md-footer">
   

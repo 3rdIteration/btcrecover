@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../donate/" class="md-tabs__link">
         
   
@@ -1645,6 +1664,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -1993,6 +2040,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../donate/" class="md-nav__link">
         
   
@@ -2119,7 +2193,7 @@ Password found: xxxx
 <p>If you've enabled the Second Password feature of your Blockchain.com wallet, and if you need to search for this second password, you must start by finding the main password if you don't already have it (see above). Once you have your main password, take your wallet backup file (it's usually named <code>wallet.aes.json</code>), and <strong>make a copy of it into a different folder</strong> (to make it easy, into the same folder as the extract script). Next you'll need to open a Command Prompt window and type something like this :</p>
 <div class="highlight"><pre><span></span><code>cd btcrecover-master\extract-scripts
 python3 extract-blockchain-second-hash.py wallet.aes.json
-Please enter the Blockchain wallet&#39;s main password:
+Please enter the Blockchain wallet's main password:
 </code></pre></div>
 <p>You need to enter your wallet's main password when prompted so that the extract script can remove the first level of encryption to gain access to the second level of encrypted data. You should get a message which looks like this as a result:</p>
 <div class="highlight"><pre><span></span><code>Blockchain second password hash, salt, and iter_count in base64:
@@ -2196,11 +2270,11 @@ Password found: xxxx
 <div class="highlight"><pre><span></span><code>python extract-metamask-vaults.py ../btcrecover/test/test-wallets/metamask/nkbihfbeogaeaoehlefnkodbefgpgknn
 ===== (Likely) Old Vault Data =====
 
-{&quot;data&quot;:&quot;vXOTraxWuDmDrhxZ759NodhTmd4UQkThRG6YLvPt14OdZgnvJo4P5wj+LRupmb+7Vql+fOM5IF33Qb3FQvWro8Ro201M1YOH5zBdSwK6wzYmlFndlwqgOq61HSDUD9Ee1ccUF/iUgqJIngCw9/bRo93kpj11MuVonNOayTFztRc68+/JPCmIe0vqPYShRfJbeI8IBvauJdUxg6VqG0PId0Pw30ZO3f3QXmKFE+ZoibgbO111j7gQ0l7j6KdABeA=&quot;,&quot;iv&quot;:&quot;7hvnbvsoSQmAbWzfvtMkjA==&quot;,&quot;salt&quot;:&quot;13+DUqg893kPM0MiJz3bz2iYGAxPtPisX1JE1+be9IU=&quot;}
+{"data":"vXOTraxWuDmDrhxZ759NodhTmd4UQkThRG6YLvPt14OdZgnvJo4P5wj+LRupmb+7Vql+fOM5IF33Qb3FQvWro8Ro201M1YOH5zBdSwK6wzYmlFndlwqgOq61HSDUD9Ee1ccUF/iUgqJIngCw9/bRo93kpj11MuVonNOayTFztRc68+/JPCmIe0vqPYShRfJbeI8IBvauJdUxg6VqG0PId0Pw30ZO3f3QXmKFE+ZoibgbO111j7gQ0l7j6KdABeA=","iv":"7hvnbvsoSQmAbWzfvtMkjA==","salt":"13+DUqg893kPM0MiJz3bz2iYGAxPtPisX1JE1+be9IU="}
 
 ===== Current Vault Data =====
 
-{&quot;data&quot;:&quot;Ny6zeXCgltvFkIWycZU3gYLocIM+gH/2m4fozdKdJxwff2BUHXaxBkaLDuzMs7WtazXJ+3P+XsFFG2W8+7tpNfCv2RCNNHWX9aVEBKeKEwQPUT6MD4rNU2XYykPROAcbdUPHKEVpaAEj+1VlCiMk1m3j7KhIHpt1cI7Qp8rV7lxzCUc5FWAWlc+gxvFTfSXOPJd0k23/F9MgRq0vn2h+UJolmLzpQFvEv2BUuL6CoEbog8Vn2N+ktypbR2pnNMA=&quot;,&quot;iv&quot;:&quot;H82DrVooOndR7fk1SKKGwQ==&quot;,&quot;salt&quot;:&quot;cxp0pRtsgyUBjll6MktU2HySubrtnMaPXAwaBsANA1Y=&quot;}
+{"data":"Ny6zeXCgltvFkIWycZU3gYLocIM+gH/2m4fozdKdJxwff2BUHXaxBkaLDuzMs7WtazXJ+3P+XsFFG2W8+7tpNfCv2RCNNHWX9aVEBKeKEwQPUT6MD4rNU2XYykPROAcbdUPHKEVpaAEj+1VlCiMk1m3j7KhIHpt1cI7Qp8rV7lxzCUc5FWAWlc+gxvFTfSXOPJd0k23/F9MgRq0vn2h+UJolmLzpQFvEv2BUuL6CoEbog8Vn2N+ktypbR2pnNMA=","iv":"H82DrVooOndR7fk1SKKGwQ==","salt":"cxp0pRtsgyUBjll6MktU2HySubrtnMaPXAwaBsANA1Y="}
 </code></pre></div>
 <p>For Firefox, you will need to retrieve your Metamask vault using the process described here:
 https://metamask.zendesk.com/hc/en-us/articles/360018766351-How-to-use-the-Vault-Decryptor-with-the-MetaMask-Vault-Data</p>

@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../../donate/" class="md-tabs__link">
         
   
@@ -1772,6 +1791,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -2120,6 +2167,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../donate/" class="md-nav__link">
         
   
@@ -2205,81 +2279,81 @@ Seedrecover.py has been set up so that the defaults should get a result for the 
 <h3 id="basic-bitoin-recoveries">Basic Bitoin Recoveries</h3>
 <p><strong>Note:</strong> Most of the time you can just run seedrecover.py, even simply double click it and follow the graphical interface.</p>
 <p>With a Native Segwit Address - One missing word, address generation limit of 5. (So address needs to be in the first 5 addresses in that account)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type bip39 --addrs bc1qv87qf7prhjf2ld8vgm7l0mj59jggm6ae5jdkx2 --mnemonic &quot;element entire sniff tired miracle solve shadow scatter hello never tank side sight isolate sister uniform advice pen praise soap lizard festival connect&quot; --addr-limit 5
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type bip39 --addrs bc1qv87qf7prhjf2ld8vgm7l0mj59jggm6ae5jdkx2 --mnemonic "element entire sniff tired miracle solve shadow scatter hello never tank side sight isolate sister uniform advice pen praise soap lizard festival connect" --addr-limit 5
 </code></pre></div></p>
 <p>With a P2SH Segwit Address - One missing word, address generation limit of 5. (So address needs to be in the first 5 addresses in that account)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type bip39 --addrs 3NiRFNztVLMZF21gx6eE1nL3Q57GMGuunG --mnemonic &quot;element entire sniff tired miracle solve shadow scatter hello never tank side sight isolate sister uniform advice pen praise soap lizard festival connect&quot; --addr-limit 5
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type bip39 --addrs 3NiRFNztVLMZF21gx6eE1nL3Q57GMGuunG --mnemonic "element entire sniff tired miracle solve shadow scatter hello never tank side sight isolate sister uniform advice pen praise soap lizard festival connect" --addr-limit 5
 </code></pre></div></p>
 <h3 id="basic-lnd-aezeed-recoveries">Basic LND aezeed Recoveries</h3>
 <p>One missing word, address generation limit of 5. (Leaves out the final word from the original 24 word seed.) If your seed uses a custom passphrase, add <code>--passphrase-arg "YOUR PASSPHRASE"</code> as well.
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type aezeed --addrs 1Hp6UXuJjzt9eSBa9LhtW97KPb44bq4CAQ --mnemonic &quot;absorb original enlist once climb erode kid thrive kitchen giant define tube orange leader harbor comfort olive fatal success suggest drink penalty chimney&quot; --addr-limit 5
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type aezeed --addrs 1Hp6UXuJjzt9eSBa9LhtW97KPb44bq4CAQ --mnemonic "absorb original enlist once climb erode kid thrive kitchen giant define tube orange leader harbor comfort olive fatal success suggest drink penalty chimney" --addr-limit 5
 </code></pre></div></p>
 <p>If you no longer have an address or xpub to test against, omit <code>--addrs</code> to run in checksum-only mode. BTCRecover will still try candidate seeds that satisfy the aezeed checksum and will warn that the result must be manually verified to avoid false positives.</p>
 <h3 id="basic-cardano-recoveries">Basic Cardano Recoveries</h3>
 <p>For Cardano recovers, <a href="../../bip39-accounts-and-altcoins/">see the notes here as well.</a> You can use any Shelley-Era base or stake addresses. (Byron-Era not supported)</p>
 <p>Seed from a Ledger Nano, missing one word, using a standard base address. (Address generation limit isn't appliable in Cardano)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type cardano --addrs addr1qyr2c43g33hgwzyufdd6fztpvn5uq5lwc74j0kuqr7gdrq5dgrztddqtl8qhw93ay8r3g8kw67xs097u6gdspyfcrx5qfv739l --mnemonic &quot;wood blame garbage one federal jaguar slogan movie thunder seed apology trigger spoon basket fine culture boil render special enforce dish middle antique&quot;
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type cardano --addrs addr1qyr2c43g33hgwzyufdd6fztpvn5uq5lwc74j0kuqr7gdrq5dgrztddqtl8qhw93ay8r3g8kw67xs097u6gdspyfcrx5qfv739l --mnemonic "wood blame garbage one federal jaguar slogan movie thunder seed apology trigger spoon basket fine culture boil render special enforce dish middle antique"
 </code></pre></div></p>
 <p>Seed from a Trezor, missing one word, using a standard base address. (Address generation limit isn't appliable in Cardano)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type cardano --addrs addr1q8k0u70k6sxkcl6x539k84ntldh32de47ac8tn4us9q7hufv7g4xxwuezu9q6xqnx7mr3ejhg0jdlczkyv3fs6p477fqxwz930 --mnemonic &quot;ocean kidney famous rich season gloom husband spring convince attitude boy&quot;
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type cardano --addrs addr1q8k0u70k6sxkcl6x539k84ntldh32de47ac8tn4us9q7hufv7g4xxwuezu9q6xqnx7mr3ejhg0jdlczkyv3fs6p477fqxwz930 --mnemonic "ocean kidney famous rich season gloom husband spring convince attitude boy"
 </code></pre></div></p>
 <p>Seed from Yoroi, Adalite or Daedalus (Working as a software wallet), using a standard stake address
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type cardano --addrs stake1uxztdzzm4ljw9a0qmgregc8efgg56p2h3kj75kc6vmhfj2cyg0jmy --mnemonic &quot;cave table seven there limit fat decorate middle gold ten battle trigger luggage demand&quot;
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type cardano --addrs stake1uxztdzzm4ljw9a0qmgregc8efgg56p2h3kj75kc6vmhfj2cyg0jmy --mnemonic "cave table seven there limit fat decorate middle gold ten battle trigger luggage demand"
 </code></pre></div></p>
 <h3 id="basic-ethereum-validator-recoveries">Basic Ethereum Validator Recoveries</h3>
 <p>Recovery for Ethereum Validator seeds is the same as a standard seed recovery, but uses the validators public key (Also known as Signing Key) in the place of an address.</p>
 <p>Example command for a seed with one missing word
-<div class="highlight"><pre><span></span><code>python seedrecover.py --mnemonic &quot;spatial evolve range inform burst screen session kind clap goat force x&quot; --addrs 869241e2743379b6aa5e01138d410851fb2e2f3923ccc19ca78e8b14b01d861f67f95e2e6b3be71a11b251680b42dd81 --wallet-type ethereumvalidator --addr-limit 1
+<div class="highlight"><pre><span></span><code>python seedrecover.py --mnemonic "spatial evolve range inform burst screen session kind clap goat force x" --addrs 869241e2743379b6aa5e01138d410851fb2e2f3923ccc19ca78e8b14b01d861f67f95e2e6b3be71a11b251680b42dd81 --wallet-type ethereumvalidator --addr-limit 1
 </code></pre></div></p>
 <h3 id="basic-helium-recoveries">Basic Helium Recoveries</h3>
 <p>One missing word
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type helium --addrs 13hP2Vb1XVcMYrVNdwUW4pF3ZDj8CnET92zzUHqYp7DxxzVASbB --mnemonic &quot;arm hundred female steel describe tip physical weapon peace write advice&quot;
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type helium --addrs 13hP2Vb1XVcMYrVNdwUW4pF3ZDj8CnET92zzUHqYp7DxxzVASbB --mnemonic "arm hundred female steel describe tip physical weapon peace write advice"
 </code></pre></div></p>
 <h3 id="basic-hedera-ed25519-recoveries">Basic Hedera Ed25519 Recoveries</h3>
 <p>Recover a Hedera account using its Solidity-style EVM address. Hedera aliases
 are deterministic on the HIP-32 derivation path used by
 <code>--wallet-type hederaed25519</code>, so the search can be limited to the first
 account.</p>
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type hederaed25519 --addrs 0x000000000000000000000000000000000098d10f --mnemonic &quot;edit bean area disagree subway group reunion garage egg pave endless outdoor now egg alien victory metal staff ship surprise winter birth source cup&quot; --addr-limit 1
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type hederaed25519 --addrs 0x000000000000000000000000000000000098d10f --mnemonic "edit bean area disagree subway group reunion garage egg pave endless outdoor now egg alien victory metal staff ship surprise winter birth source cup" --addr-limit 1
 </code></pre></div>
 <p>The same mnemonic can be recovered with a Hedera account identifier instead of
 the Solidity address:</p>
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type hederaed25519 --addrs 0.0.10014991 --mnemonic &quot;edit bean area disagree subway group reunion garage egg pave endless outdoor now egg alien victory metal staff ship surprise winter birth source cup&quot; --addr-limit 1
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type hederaed25519 --addrs 0.0.10014991 --mnemonic "edit bean area disagree subway group reunion garage egg pave endless outdoor now egg alien victory metal staff ship surprise winter birth source cup" --addr-limit 1
 </code></pre></div>
 <h3 id="basic-polkadotsubstrate-recoveries">Basic Polkadot(Substrate) Recoveries</h3>
 <p>One missing word, blank secret derivation path
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type polkadotsubstrate --addrs 13SsWBQSN6Se72PCaMa6huPXEosRNUXN3316yAycS6rpy3tK --mnemonic &quot;toilet assume drama keen dust warrior stick quote palace imitate music disease&quot;
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type polkadotsubstrate --addrs 13SsWBQSN6Se72PCaMa6huPXEosRNUXN3316yAycS6rpy3tK --mnemonic "toilet assume drama keen dust warrior stick quote palace imitate music disease"
 </code></pre></div></p>
 <p>One missing word, secret derivation path of "//hard/soft///btcr-test-password" The soft/hard derivation path is passed to the program via the --substrate-path argument and the password is treated the same as a passphrase (Without the leading ///)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type polkadotsubstrate --addrs 12uMBgecqfkHTYZE4GFRx847CwR7sfs2bTdPbPLpzeMDGFwC --mnemonic &quot;toilet assume drama keen dust warrior stick quote palace imitate music disease&quot; --passphrase-arg btcr-test-password --substrate-path //hard/soft
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type polkadotsubstrate --addrs 12uMBgecqfkHTYZE4GFRx847CwR7sfs2bTdPbPLpzeMDGFwC --mnemonic "toilet assume drama keen dust warrior stick quote palace imitate music disease" --passphrase-arg btcr-test-password --substrate-path //hard/soft
 </code></pre></div></p>
 <h3 id="basic-stacks-recoveries">Basic Stacks Recoveries</h3>
 <p>One missing word, address generation limit of 10. (So will check the first 10 "accounts" for a given seed)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type stacks --addrs SP11KHP08F4KQ06MWESBY48VMXRBK5NB0FSCRP779 --mnemonic &quot;hidden kidney famous rich season gloom husband spring convince attitude boy&quot; --addr-limit 10
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type stacks --addrs SP11KHP08F4KQ06MWESBY48VMXRBK5NB0FSCRP779 --mnemonic "hidden kidney famous rich season gloom husband spring convince attitude boy" --addr-limit 10
 </code></pre></div></p>
 <h3 id="basic-tron-recoveries">Basic Tron Recoveries</h3>
 <p>One missing word, address generation limit of 1. (So address needs to be in the first account)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type tron --addrs TLxkYzNpMCEz5KThVuZzoyjde1UfsJKof6 --mnemonic &quot;have hint welcome skate cinnamon rabbit cable payment gift uncover column duck scissors wedding decorate under marine hurry scrub rapid change roast print arch&quot; --addr-limit 1
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type tron --addrs TLxkYzNpMCEz5KThVuZzoyjde1UfsJKof6 --mnemonic "have hint welcome skate cinnamon rabbit cable payment gift uncover column duck scissors wedding decorate under marine hurry scrub rapid change roast print arch" --addr-limit 1
 </code></pre></div></p>
 <h3 id="basic-elrond-recoveries">Basic Elrond Recoveries</h3>
 <p>One missing word, address generation limit of 2. (So address needs to be in the first account)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type elrond --addrs erd16jn439kmwgqj9j0xjnwk2swg0p7j2jrnvpp4p7htc7wypnx27ttqe9l98m --mnemonic &quot;agree process hard hello artefact govern obtain wedding become robust fish bar alcohol about speak unveil mind bike shift latin pole base ugly artefact&quot; --addr-limit 2
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type elrond --addrs erd16jn439kmwgqj9j0xjnwk2swg0p7j2jrnvpp4p7htc7wypnx27ttqe9l98m --mnemonic "agree process hard hello artefact govern obtain wedding become robust fish bar alcohol about speak unveil mind bike shift latin pole base ugly artefact" --addr-limit 2
 </code></pre></div></p>
 <h3 id="basic-electrum-legacy-recoveries">Basic Electrum Legacy Recoveries</h3>
 <p>One wrong word, address generation limit of 2. (So address needs to be in the first account)
-<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type electrum1 --addrs 1Pw1yjF5smzg6eWbE2LbFm7fr1zq7WUYc7 --mnemonic &quot;milk hungry group sound Lift Connect throw rabbit gift leg new lady pie government swear flat dove imagination sometime prepare lot trembl alone bus&quot; --addr-limit 2
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type electrum1 --addrs 1Pw1yjF5smzg6eWbE2LbFm7fr1zq7WUYc7 --mnemonic "milk hungry group sound Lift Connect throw rabbit gift leg new lady pie government swear flat dove imagination sometime prepare lot trembl alone bus" --addr-limit 2
 </code></pre></div></p>
 <h3 id="basic-stellarxlm-recoveries">Basic Stellar(XLM) Recoveries</h3>
 <p>One wrong word, address generation limit of two.
-<div class="highlight"><pre><span></span><code>python seedrecover.py --mnemonic &quot;doctor giant eternal huge improve suit service poem logic dynamic crane summer exhibit describe later suit dignity ahead unknown fall syrup mirror nurse&quot; --addrs GAV7E2PHIPDS3PM3BWN6DIHC623ONTZUDGXPJ7TT3EREYJRLTMENCK6Z --addr-limit 2 --no-eta --wallet-type xlm
+<div class="highlight"><pre><span></span><code>python seedrecover.py --mnemonic "doctor giant eternal huge improve suit service poem logic dynamic crane summer exhibit describe later suit dignity ahead unknown fall syrup mirror nurse" --addrs GAV7E2PHIPDS3PM3BWN6DIHC623ONTZUDGXPJ7TT3EREYJRLTMENCK6Z --addr-limit 2 --no-eta --wallet-type xlm
 </code></pre></div></p>
 <h2 id="slip39-share-recovery">SLIP39 Share Recovery</h2>
 <p><code>seedrecover.py</code> can also help fix a damaged SLIP39 share. Supply your best guess of the share and allow the tool to search for close matches.</p>
-<div class="highlight"><pre><span></span><code>python seedrecover.py --slip39 --mnemonic &quot;hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing&quot; --typos 2
+<div class="highlight"><pre><span></span><code>python seedrecover.py --slip39 --mnemonic "hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing" --typos 2
 </code></pre></div>
 <p>The tool can also recover shares with missing words. For example, omitting the last
 word of the same share still succeeds:</p>
-<div class="highlight"><pre><span></span><code>python seedrecover.py --slip39 --mnemonic &quot;hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion&quot; --big-typos 2
+<div class="highlight"><pre><span></span><code>python seedrecover.py --slip39 --mnemonic "hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion" --big-typos 2
 </code></pre></div>
 <p>If the share is longer than twenty-eight words, <code>seedrecover.py</code> assumes it is a
 thirty-three word share. You can override this by supplying

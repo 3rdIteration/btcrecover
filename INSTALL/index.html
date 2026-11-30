@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../donate/" class="md-tabs__link">
         
   
@@ -1661,6 +1680,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -2009,6 +2056,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../donate/" class="md-nav__link">
         
   
@@ -2127,7 +2201,7 @@ source, <code>import coincurve</code> fails at runtime with
 <code>wallycore</code> package also has no Android/aarch64 wheel and its source build fails.
 As a result, the only secp256k1 backend that works on Termux is the bundled
 <strong>pure-Python</strong> implementation — which is correct but around 100× slower for
-public-key derivation (see <a href="#secp256k1-backends-coincurve--wallycore--pure-python">secp256k1 Backends</a>).</p>
+public-key derivation (see <a href="#secp256k1-backends">secp256k1 Backends</a>).</p>
 <p>Two practical consequences:</p>
 <ul>
 <li>Install the <strong>base</strong> <code>requirements.txt</code> only (or install <code>wallycore</code> and
@@ -2149,7 +2223,7 @@ public-key derivation (see <a href="#secp256k1-backends-coincurve--wallycore--pu
 <p>MacOS doesn't ship with Python3 and if you run Python3 on a stock install, will install the dev tools and a very old version of Python3... Rather than use that, we will use a current version of Python installed via Brew.</p>
 <p>1) <a href="https://brew.sh">Install brew via instructions at brew.sh</a></p>
 <p>The Install command is:  </p>
-<div class="highlight"><pre><span></span><code>/bin/bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)&quot;
+<div class="highlight"><pre><span></span><code>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 </code></pre></div>
 <p><strong>Then after that has completed, follow the "next steps" instructions too.</strong></p>
 <div class="highlight"><pre><span></span><code>source ~/.zshrc
@@ -2190,7 +2264,7 @@ If neither coincurve nor wallycore can be installed, BTCRecover falls back to
 the bundled pure-Python implementation (with a startup warning) — correct, but
 around 100× slower for public-key derivation. You can force a backend with the
 <code>BTCR_BACKEND</code> environment variable (see
-<a href="#secp256k1-backends-coincurve--wallycore--pure-python">secp256k1 Backends</a>).</p>
+<a href="#secp256k1-backends">secp256k1 Backends</a>).</p>
 <p><strong>Caveat for <code>requirements-full.txt</code> on Python 3.14:</strong> the HD-wallet packages
 <code>bip-utils</code> (and the packages that depend on it — <code>py_crypto_hd_wallet</code>,
 <code>slip10</code>, <code>stellar_sdk</code>) hard-require <code>coincurve</code>, which cannot be installed on
@@ -2256,7 +2330,12 @@ HD-wallet extras only once a coincurve wheel exists for 3.14.</p>
 <p>Groestlecoin BIP39 Wallets: <a href="https://pypi.org/project/groestlcoin-hash/">groestlcoin_hash</a></p>
 </li>
 <li>
-<p>BIP38 Encrypted Private Keys: <a href="https://pypi.org/project/ecdsa/">ecdsa</a></p>
+<p>BIP38 Encrypted Private Keys: <a href="#scrypt">scrypt</a>; recommended for speed:
+  <a href="#secp256k1-backends">coincurve or wallycore</a>
+  and <a href="#pycryptodome">PyCryptoDome</a>. BIP38 uses bundled Python fallbacks when the
+  native ECC or AES libraries are unavailable; <code>ecdsa</code> is no longer required
+  for BIP38. Optional <a href="../GPU_Acceleration/#cuda-acceleration-for-bip38-nvidia">CUDA acceleration</a>
+  is available for NVIDIA GPUs.</p>
 </li>
 </ul>
 <h3 id="scrypt">scrypt</h3>
@@ -2265,9 +2344,11 @@ If <code>wallycore</code> is not installed it falls back to <code>pylibscrypt</c
 approximately 20% slower for BIP38 operations and other wallet formats that rely
 on scrypt.</p>
 <hr />
+<p><a id="secp256k1-backends"></a></p>
 <h3 id="secp256k1-backends-coincurve-wallycore-pure-python">secp256k1 Backends (coincurve / wallycore / pure-Python)</h3>
 <p>BTCRecover no longer hard-depends on <code>coincurve</code> for secp256k1 operations
-(public-key derivation, P2TR taproot tweaking, and Electrum 2.8 ECIES). It
+(public-key derivation, including BIP38 verification, P2TR taproot tweaking,
+and Electrum 2.8 ECIES). It
 selects a backend automatically, in this order:</p>
 <ol>
 <li><strong>coincurve</strong> — Used when the <code>coincurve</code> package is installed (this is the
@@ -2289,7 +2370,7 @@ dependency) by setting the <code>BTCR_BACKEND</code> environment variable to <co
 not available, BTCRecover warns and falls back to the next available one — so
 setting <code>BTCR_BACKEND</code> is not by itself proof of which backend ran. To check
 what is actually in use:</p>
-<div class="highlight"><pre><span></span><code>python -c &quot;from btcrecover import crypto_backends; print(crypto_backends.BACKEND_NAME)&quot;
+<div class="highlight"><pre><span></span><code>python -c "from btcrecover import crypto_backends; print(crypto_backends.BACKEND_NAME)"
 </code></pre></div>
 <p><code>benchmark.py --backend NAME</code> makes this check for you, and aborts rather than
 reporting results labelled with a backend that did not actually run.</p>
@@ -2409,6 +2490,12 @@ for every backend you have installed.</p>
       
       
       
+        
+          <span class="md-author md-author--more">
+            +1
+          </span>
+        
+      
     </nav>
   </span>
 
@@ -2431,7 +2518,7 @@ for every backend you have installed.</p>
       
 <ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
     Page Contributors
-    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">Copilot - </a></li><li><a href="" data-bi-name="contributorprofile">gurnec - </a></li></ul>
+    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">Copilot - </a></li><li><a href="" data-bi-name="contributorprofile">gurnec - </a></li><li><a href="" data-bi-name="contributorprofile">Claude - </a></li></ul>
 </ul>
 <footer class="md-footer">
   

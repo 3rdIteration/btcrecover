@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../donate/" class="md-tabs__link">
         
   
@@ -618,6 +637,45 @@
       
     </span>
   </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#automatic-backend-selection-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automatic Backend Selection (default)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cuda-acceleration-for-bip38-nvidia" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CUDA Acceleration for BIP38 (NVIDIA)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CUDA Acceleration for BIP38 (NVIDIA)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#benchmarking-and-testing-cuda" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Benchmarking and testing CUDA
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -1540,6 +1598,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -1888,6 +1974,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../donate/" class="md-nav__link">
         
   
@@ -1930,6 +2043,94 @@
 <h2 id="btcrecover-gpu-acceleration-guide">BTCRecover GPU Acceleration Guide</h2>
 <h3 id="performance-notes">Performance Notes</h3>
 <p>BTCRecover includes support for using one or more graphics cards or dedicated accelerator cards to increase search performance. </p>
+<h3 id="automatic-backend-selection-default">Automatic Backend Selection (default)</h3>
+<p>Which accelerator is fastest depends on both the wallet type and the hardware: CUDA wins
+by a wide margin for BIP38, OpenCL is a large win for BIP39 and Electrum seeds, and for
+some wallets the CPU is simply quicker than the GPU. Rather than requiring you to know
+this in advance, BTCRecover defaults to <code>--backend auto</code>: it detects which backends your
+wallet type and machine actually support, benchmarks each of them for a fraction of a
+second, prints the rates, and then selects a backend. CPU throughput is estimated
+by multiplying its measured single-worker rate by the requested worker count
+(capped at the logical CPU count); GPU rates are measured for one device batch.
+CPU scaling and multi-GPU throughput can differ from these estimates, so compare
+explicit backends with <code>--performance</code> when tuning a long recovery:</p>
+<div class="highlight"><pre><span></span><code>Backend: benchmarking CPU, CUDA, OpenCL to pick the fastest (override with --backend)
+  CPU              83.2 passwords/s (estimated across 8 CPU workers)
+  CUDA            376.2 passwords/s
+  OpenCL           40.1 passwords/s
+Backend: using CUDA (376.2 passwords/s)
+</code></pre></div>
+<p>If only the CPU is offered for a wallet type, the automatic backend comparison is skipped.
+The separate pre-start benchmark used for ETA estimates still runs unless skipped.</p>
+<p>Warpwallet (including Memwallet) stays on the CPU in auto mode. Its OpenCL path still
+runs the expensive sCrypt work serially on the CPU, so probing a GPU-sized batch would
+add a long startup delay. Explicit <code>--enable-opencl</code> remains available for these wallets.</p>
+<p>To force a particular backend, use <code>--backend cpu|opencl|cuda</code>; the older <code>--enable-opencl</code>,
+<code>--enable-cuda</code> and <code>--enable-gpu</code> flags still work and also override auto-selection.
+<code>--backend-benchmark-seconds</code> controls how long each candidate is timed (default 0.5).
+Conflicting backend flags are rejected. The timing budget excludes setup and
+warm-up; a single slow verification batch can exceed it. Backend probes suppress
+wallet dumps and release CUDA scratch memory before testing OpenCL.</p>
+<p>If an OpenCL worker fails to initialize after a backend has been selected, recovery
+stops with an error and shuts down the workers, including any seed-file writer.
+Check the selected devices, GPU drivers and available GPU memory, or choose
+<code>--backend cpu</code> to run on the CPU.</p>
+<p>Automatic selection can also be disabled entirely by setting the environment variable
+<code>BTCRECOVER_AUTO_BACKEND=0</code>, which is what the test suite does so that its many short
+runs don't each probe the GPU.
+Set <code>BTCRECOVER_SKIP_GPU_TESTS=1</code> to skip GPU tests when the card is occupied.
+On a free GPU, unset it and run <code>python run-all-tests.py --no-pause</code>; the new
+Blockchain.com v5 test can also be run alone with
+<code>python -m unittest btcrecover.test.test_passwords.TestBlockchainV5 -v</code>.</p>
+<h3 id="cuda-acceleration-for-bip38-nvidia">CUDA Acceleration for BIP38 (NVIDIA)</h3>
+<p>BIP38 encrypted private keys use a very heavy, memory-hard sCrypt (N=2^14, r=8, p=8).
+The generic OpenCL path is memory-bound and does not scale well for this. On NVIDIA
+GPUs there is a purpose-built <strong>CUDA</strong> path. Earlier measurements on an RTX 5090
+recorded roughly <strong>375 passwords/s</strong>, versus ~40/s for OpenCL and ~75/s for a fully
+loaded high-end CPU (about a <strong>9× speedup over OpenCL</strong>). These are reference figures;
+measure your own recovery configuration to compare current performance.</p>
+<p>Install the optional CUDA dependency (CuPy) and enable it with <code>--enable-cuda</code>:</p>
+<div class="highlight"><pre><span></span><code>pip install btcrecover[cuda]
+python btcrecover.py --bip38-enc-privkey &lt;key&gt; --enable-cuda --passwordlist passwords.txt
+</code></pre></div>
+<p>Notes:</p>
+<ul>
+<li>Requires an NVIDIA GPU and a recent driver. If CuPy or a CUDA device is not present,
+  <code>--enable-cuda</code> reports an error; use OpenCL (<code>--enable-opencl</code>) or plain CPU instead.</li>
+<li>CUDA acceleration currently applies to <strong>BIP38</strong> only. It runs single-process (the GPU
+  is the parallelism), so it ignores <code>--threads</code>.</li>
+<li>The default batch size is based on available GPU memory; override it with
+  <code>--cuda-batch</code>. Batches that exceed the available capacity run in waves, reusing
+  GPU buffers between batches. Increasing the batch size is not always faster.</li>
+<li>BIP38's public-key derivation and AES verification use the selected
+  <a href="../INSTALL/#secp256k1-backends">secp256k1 backend</a>
+  and <a href="../INSTALL/#pycryptodome">PyCryptoDome</a>, with bundled Python fallbacks when
+  native libraries are unavailable. These CPU operations still matter when sCrypt
+  runs on CUDA. Speedups in this verification step do not translate directly into
+  the same speedup for the complete recovery.</li>
+</ul>
+<h4 id="benchmarking-and-testing-cuda">Benchmarking and testing CUDA</h4>
+<p><code>benchmark.py</code> has CPU, legacy GPU, OpenCL and CUDA modes. The CUDA mode runs the
+BIP38 benchmark with <code>--enable-cuda</code> whenever CuPy and an NVIDIA GPU are available
+(skip it with <code>--no-cuda</code>; set the batch size with <code>--cuda-batch</code>). CPU-mode runs pass
+<code>--backend cpu</code> and every run disables automatic backend selection, so a result
+labelled CPU is never silently measured on a GPU. Note that <code>benchmark.py --backend</code>
+selects the secp256k1 library (<code>coincurve</code>, <code>wallycore</code> or <code>purepython</code>), not the
+recovery accelerator.</p>
+<div class="highlight"><pre><span></span><code>python benchmark.py --wallet-type password --no-gpu --no-opencl
+</code></pre></div>
+<p>For a direct CUDA throughput measurement, replace <code>&lt;key&gt;</code> with a BIP38 encrypted key:</p>
+<div class="highlight"><pre><span></span><code>python btcrecover.py --bip38-enc-privkey &lt;key&gt; --backend cuda --performance --performance-duration 30 --no-dupchecks --dsw
+</code></pre></div>
+<p>Repeat with <code>--backend cpu</code> or <code>--backend opencl</code> for a controlled comparison.
+Leave the pre-start benchmark enabled when comparing sustained throughput so
+CUDA kernel compilation and buffer setup happen before the timed search.</p>
+<p>The full test suite includes CUDA sCrypt comparisons against <code>hashlib.scrypt</code>
+for both BIP38 derived-key lengths, plus buffer-reuse tests. Run them directly with:</p>
+<div class="highlight"><pre><span></span><code>python -m unittest btcrecover.test.test_passwords.TestCudaScrypt btcrecover.test.test_cuda_buffer_reuse
+</code></pre></div>
+<p>The sCrypt comparison requires CuPy and a CUDA GPU, and is skipped when
+<code>BTCRECOVER_SKIP_GPU_TESTS=1</code>. The buffer-reuse tests require NumPy but no GPU.</p>
 <p>The performance increase that this offers depends on the type of wallet you are trying to recover, your CPU and your GPU.</p>
 <p>For the sake of comparison, the CPU vs GPU performance for an i7-8750 vs an NVidia 1660ti, for a variety of wallets is generally:</p>
 <table>
@@ -2142,6 +2343,11 @@ Generally speaking, instructions for installing and configuring an environment f
           <img src="https://avatars.githubusercontent.com/u/2966862?v=4&size=72" alt="gurnec">
         </a>
       
+        <a href="https://github.com/claude" class="md-author" title="@claude">
+          
+          <img src="https://avatars.githubusercontent.com/u/81847?u=577eaff0520b33aadc0f9fb6d11f5cdb2dd9486e&v=4&size=72" alt="Claude">
+        </a>
+      
       
       
     </nav>
@@ -2166,7 +2372,7 @@ Generally speaking, instructions for installing and configuring an environment f
       
 <ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
     Page Contributors
-    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">gurnec - </a></li></ul>
+    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">gurnec - </a></li><li><a href="" data-bi-name="contributorprofile">Claude - </a></li></ul>
 </ul>
 <footer class="md-footer">
   

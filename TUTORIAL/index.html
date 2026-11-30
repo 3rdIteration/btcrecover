@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../donate/" class="md-tabs__link">
         
   
@@ -1687,6 +1706,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -2035,6 +2082,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../donate/" class="md-nav__link">
         
   
@@ -2174,11 +2248,11 @@ oO    0
 <p>Please note that all input to and output from <em>btcrecover</em> must be UTF-8 encoded (either with or without a Byte Order Mark, or "BOM"), so be sure to change the Encoding to UTF-8 when you save any text files. For example in Windows Notepad, the file <em>Encoding</em> setting is right next to the <em>Save</em> button in the <em>File</em> -&gt; <em>Save As...</em> dialog.</p>
 <p>On Windows (but usually not on Linux or OS X), you may have trouble if any of the command line options you need to use contain any non-ASCII characters. Usually, if it displays in the command prompt window correctly when you type it in, it will work correctly with <code>btcrecover.py</code>. If it doesn't display correctly, please read the section describing how to put <a href="#command-line-options-inside-the-tokens-file">command-line options inside the tokens file</a>.</p>
 <p>Also on Windows (but usually not on Linux or OS X), if your password is found it may not be displayed correctly in the command prompt window. Here is an example of what an incorrect output might look like:</p>
-<div class="highlight"><pre><span></span><code>Password found: &#39;btcr-????-??????&#39;
-HTML encoded:   &#39;btcr-&amp;#1090;&amp;#1077;&amp;#1089;&amp;#1090;-&amp;#1087;&amp;#1072;&amp;#1088;&amp;#1086;&amp;#1083;&amp;#1100;&#39;
+<div class="highlight"><pre><span></span><code>Password found: 'btcr-????-??????'
+HTML encoded:   'btcr-&amp;#1090;&amp;#1077;&amp;#1089;&amp;#1090;-&amp;#1087;&amp;#1072;&amp;#1088;&amp;#1086;&amp;#1083;&amp;#1100;'
 </code></pre></div>
 <p>As you can see, the Windows command prompt was incapable of rendering some of the characters (and they were replaced with <code>?</code> characters). To view the password that was found, copy and paste the <code>HTML encoded</code> line into a text file, and save it with a name that ends with <code>.html</code> instead of the usual <code>.txt</code>. Double-click the new <code>.html</code> file and it will open in your web browser to display the correct password:</p>
-<div class="highlight"><pre><span></span><code>HTML encoded: &#39;btcr-тест-пароль&#39;
+<div class="highlight"><pre><span></span><code>HTML encoded: 'btcr-тест-пароль'
 </code></pre></div>
 <h2 id="running-btcrecover">Running <em>btcrecover</em></h2>
 <p>(Also see the <a href="../Seedrecover_Quick_Start_Guide/">Seed Recovery Quick Start Guide</a>.) After you've installed all of the requirements (above) and have downloaded the latest version:</p>
@@ -2233,7 +2307,7 @@ Using 4 worker threads
 </code></pre></div>
 <p>If one of the combinations is the correct password for the wallet, the password will eventually be displayed and <em>btcrecover</em> will stop running:</p>
 <div class="highlight"><pre><span></span><code>1298935 of 7661527 [####-----------------------] 8:12:42, ETA:  1 day, 16:13:24
-Password found: &#39;Passwd42&#39;
+Password found: 'Passwd42'
 </code></pre></div>
 <p>If all of the password combinations are tried, and none of them were correct for the wallet, this message will be dislayed instead:</p>
 <div class="highlight"><pre><span></span><code>7661527 of 7661527 [########################################] 2 days, 0:26:06,

@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../../donate/" class="md-tabs__link">
         
   
@@ -2214,6 +2233,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -2562,6 +2609,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../donate/" class="md-nav__link">
         
   
@@ -2620,7 +2694,11 @@ Btcr-test-passw0rd!
 </code></pre></div></td></tr></table></div></p>
 <h2 id="bip38-encrypted-paper-wallet-recovery">BIP38 Encrypted Paper Wallet Recovery.</h2>
 <p><strong>Notes</strong>
-BIP38 wallets are encrypted via sCrypt, so will be very slow to brute-force. GPU acceleration for these wallets is available, but doesn't offer much of a performance boost unless you have multiple GPUs or a particularly powerful GPU relative to your CPU... (Or some kind of dedicated OpenCL accelerator)</p>
+BIP38 wallets use the expensive sCrypt key derivation function. The older OpenCL
+path may offer little benefit over a fast CPU, while the CUDA path can provide a
+substantial speedup on supported NVIDIA GPUs. The default <code>--backend auto</code> compares
+available backends. See <a href="../../GPU_Acceleration/#cuda-acceleration-for-bip38-nvidia">CUDA acceleration for BIP38</a>
+for installation and benchmarking instructions.</p>
 <p><strong>Supported wallets</strong></p>
 <ul>
 <li><a href="https://www.bitaddress.org/">bitaddress.org</a></li>
@@ -2672,96 +2750,96 @@ The language used to refer to a BIP39 passphrase can vary between vendors. Somet
 <p><strong>Commands</strong></p>
 <h3 id="basic-bitcoin-command">Basic Bitcoin Command</h3>
 <p>No need to specify <code>--wallet-type</code> This will support all Bitcoin address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --bip39 --addrs 1AmugMgC6pBbJGYuYmuRrEpQVB9BBMvCCn --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;certain come keen collect slab gauge photo inside mechanic deny leader drop&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --bip39 --addrs 1AmugMgC6pBbJGYuYmuRrEpQVB9BBMvCCn --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "certain come keen collect slab gauge photo inside mechanic deny leader drop"
 </code></pre></div>
 <br></p>
 <h3 id="basic-bitcoin-electrum-wallet-command">Basic Bitcoin Electrum Wallet Command.</h3>
 <p>These aren't BIP39, so need to use <code>--wallet-type electrum2</code> This will support both Legacy and Segwit Electrum wallets without any additional parameters. (It will also work with most Electrum Altcoin clones)
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type electrum2 --addrs bc1q6n3u9aar3vgydfr6q23fzcfadh4zlp2ns2ljp6 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;quote voice evidence aspect warfare hire system black rate wing ask rug&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type electrum2 --addrs bc1q6n3u9aar3vgydfr6q23fzcfadh4zlp2ns2ljp6 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "quote voice evidence aspect warfare hire system black rate wing ask rug"
 </code></pre></div>
 <br></p>
 <h3 id="basic-ethereum-command">Basic Ethereum Command</h3>
 <p>Need to specify the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied)
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type ethereum --addrs 0x4daE22510CE2fE1BC81B97b31350Faf07c0A80D2 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type ethereum --addrs 0x4daE22510CE2fE1BC81B97b31350Faf07c0A80D2 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div></p>
 <p><br></p>
 <h3 id="ethereum-validator-passphrase-recovery">Ethereum Validator passphrase recovery.</h3>
 <p>Just like with seed recovery, this works basically the same as a standard BIP39 passphrase and uses the validator pubkey (Aka Signing Key) as the address</p>
-<div class="highlight"><pre><span></span><code>python btcrecover.py --mnemonic &quot;spatial evolve range inform burst screen session kind clap goat force sort&quot; --addrs b08ef0d03052945b6c4207e9b64a41e7773bd7b635e5140e8d38c290b11959bbcbe218850c5a478394654d094094d175 --wallet-type ethereumvalidator --addr-limit 1 --tokenlist ./btcrecover/test/test-listfiles/tokenListTe
+<div class="highlight"><pre><span></span><code>python btcrecover.py --mnemonic "spatial evolve range inform burst screen session kind clap goat force sort" --addrs b08ef0d03052945b6c4207e9b64a41e7773bd7b635e5140e8d38c290b11959bbcbe218850c5a478394654d094094d175 --wallet-type ethereumvalidator --addr-limit 1 --tokenlist ./btcrecover/test/test-listfiles/tokenListTe
 st.txt
 </code></pre></div>
 <p><br></p>
 <h3 id="basic-zilliqa-command">Basic Zilliqa Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied)This will support all address types (Base16 and Bech32) without the need to add any additional parameters.</p>
 <p>Note: Zilliqa seed recovery can't be used as the basis for recovering a Ledger Nano seed/passphrase at this time.</p>
-<p><div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type zilliqa --addrs zil1dcsu2uz0yczmunyk90e8g9sr5400c892yeh8fp --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<p><div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type zilliqa --addrs zil1dcsu2uz0yczmunyk90e8g9sr5400c892yeh8fp --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-bitcoin-cash-command">Basic Bitcoin Cash Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This will accept either Cashaddres or Legacy style addresses... This will also work for BCH forks like BSV...
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type bch --addrs bitcoincash:qqv8669jcauslc88ty5v0p7xj6p6gpmlgv04ejjq97 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type bch --addrs bitcoincash:qqv8669jcauslc88ty5v0p7xj6p6gpmlgv04ejjq97 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-cardano">Basic Cardano</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) For Cardano recovers, <a href="../../bip39-accounts-and-altcoins/">see the notes here as well.</a> This will accept either base or stake addresses... (Byron-Era addresses are not supported))</p>
-<p><div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type cardano --addrs addr1q90kk6lsmk3fdy54mqfr50hy025ymnmn5hhj8ztthcv3qlzh5aynphrad3d26hzxg7xzzf8hnmdpxwtwums4nmryj3jqk8kvak --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;ocean hidden kidney famous rich season gloom husband spring convince attitude boy&quot;
+<p><div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type cardano --addrs addr1q90kk6lsmk3fdy54mqfr50hy025ymnmn5hhj8ztthcv3qlzh5aynphrad3d26hzxg7xzzf8hnmdpxwtwums4nmryj3jqk8kvak --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "ocean hidden kidney famous rich season gloom husband spring convince attitude boy"
 </code></pre></div>
 <br></p>
 <h3 id="basic-dash-command">Basic Dash Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) 
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type dash --addrs XuTTeMZjUJuZGotrtTPRCmHCaxnX44a2aP --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type dash --addrs XuTTeMZjUJuZGotrtTPRCmHCaxnX44a2aP --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-dogecoin-command">Basic Dogecoin Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) 
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type dogecoin --addrs DSTy3eptg18QWm6pCJGG4BvodSkj3KWvHx --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type dogecoin --addrs DSTy3eptg18QWm6pCJGG4BvodSkj3KWvHx --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-vertcoin-command">Basic Vertcoin Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This will support all address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type vertcoin --addrs Vwodj33bXcT7K1uWbTqtk9UKymYSMeaXc3 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type vertcoin --addrs Vwodj33bXcT7K1uWbTqtk9UKymYSMeaXc3 --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-litecoin-command">Basic Litecoin Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This will support all address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type litecoin --addrs LdxLVMdt49CXcrnQRVJFRs8Yftu9dE8xxP --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type litecoin --addrs LdxLVMdt49CXcrnQRVJFRs8Yftu9dE8xxP --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-monacoin-command">Basic Monacoin Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This will support all address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type monacoin --addrs MHLW7WdRKE1XBkLFS6oaTJE1nPCkD6acUd --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type monacoin --addrs MHLW7WdRKE1XBkLFS6oaTJE1nPCkD6acUd --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-digibyte-command">Basic DigiByte Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This will support all address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type digibyte --addrs DNGbPa9QMbLgeVspu9jb6EEnXjJASMvA5r --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type digibyte --addrs DNGbPa9QMbLgeVspu9jb6EEnXjJASMvA5r --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-groestlecoin-command">Basic GroestleCoin Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This will support all address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.</p>
 <p>Note: This needs the groestlecoin_hash module to be installed...
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type groestlecoin --addrs FWzSMhK2TkotZodkApNxi4c6tvLUo7MBWk --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type groestlecoin --addrs FWzSMhK2TkotZodkApNxi4c6tvLUo7MBWk --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-ripple-command">Basic Ripple Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) 
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type ripple --addrs rwv2s1wPjaCxmEFRm4j724yQ5Lh161mzwK --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;cable top mango offer mule air lounge refuse stove text cattle opera&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type ripple --addrs rwv2s1wPjaCxmEFRm4j724yQ5Lh161mzwK --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "cable top mango offer mule air lounge refuse stove text cattle opera"
 </code></pre></div>
 <br></p>
 <h3 id="basic-tron-command">Basic Tron Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) 
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type tron --addrs TGvJrj5D8qdzhcppg9RoLdfbEjDYCne8xc --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;have hint welcome skate cinnamon rabbit cable payment gift uncover column duck scissors wedding decorate under marine hurry scrub rapid change roast print arch&quot; 
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type tron --addrs TGvJrj5D8qdzhcppg9RoLdfbEjDYCne8xc --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "have hint welcome skate cinnamon rabbit cable payment gift uncover column duck scissors wedding decorate under marine hurry scrub rapid change roast print arch" 
 </code></pre></div>
 <br></p>
 <h3 id="basic-polkadotsubstrate-command">Basic Polkadot(Substrate) Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) </p>
 <p>This command will search for the correct "secret derivation path"
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type polkadotsubstrate --addrs 12uMBgecqfkHTYZE4GFRx847CwR7sfs2bTdPbPLpzeMDGFwC --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;toilet assume drama keen dust warrior stick quote palace imitate music disease&quot; --substrate-path &quot;//hard/soft&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type polkadotsubstrate --addrs 12uMBgecqfkHTYZE4GFRx847CwR7sfs2bTdPbPLpzeMDGFwC --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "toilet assume drama keen dust warrior stick quote palace imitate music disease" --substrate-path "//hard/soft"
 </code></pre></div>
 <br></p>
 <h3 id="basic-stacks-command">Basic Stacks Command</h3>
 <p>Need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied) This example also has the address generation limit set to 10, so will check the first 10 "accounts" for a given seed+passphrase.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type stacks --addrs SP2KJB4F9C91R3N5XSNQE0Z3G34DNJWQYTP3PBJTH --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic &quot;ocean hidden kidney famous rich season gloom husband spring convince attitude boy&quot; --addr-limit 10
+<div class="highlight"><pre><span></span><code>python btcrecover.py --wallet-type stacks --addrs SP2KJB4F9C91R3N5XSNQE0Z3G34DNJWQYTP3PBJTH --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --mnemonic "ocean hidden kidney famous rich season gloom husband spring convince attitude boy" --addr-limit 10
 </code></pre></div>
 <br></p>
 <h2 id="brainwallets">Brainwallets</h2>
@@ -2815,6 +2893,9 @@ Brainwallets are a very old (<strong>and very unsafe</strong>) type of wallet. G
 <br></p>
 <h3 id="warpwallets">Warpwallets</h3>
 <p>Note: At this time, only Bitcoin and Litecoin are supported... (Eth could be easily added)</p>
+<p>Automatic backend selection uses the CPU for Warpwallet and Memwallet. Their
+OpenCL path still performs sCrypt on the CPU, so automatic OpenCL probing is
+skipped to avoid long startup delays.</p>
 <p><strong>Commands</strong></p>
 <p>Basic Bitcoin Wallet with "btcr-test-password" as the salt. (Warpwallet suggested using your email address) These wallets are all "uncompressed" type, but the performance gain for this is so small compared to how long the sCrypt operation takes, it isn't worth not checking both types...
 <div class="highlight"><pre><span></span><code>python btcrecover.py --warpwallet --warpwallet-salt btcr-test-password --addrs 1FThrDFjhSf8s1Aw2ed5U2sTrMz7HicZun --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
@@ -2854,11 +2935,11 @@ Basic Litecoin Wallet with "btcr-test-password" as the salt. (Like what memwalle
 <p>This uses much of the same syntax as recovering BIP39 passphrases. BTCRecover currently supports most of the coins that are supported by the Trezor T.</p>
 <p>The main difference is that instead of entering a single mnemonic, you can either enter the SLIP39 shares via the command line as below, or you will be promtpted for them. You need to have a quorum of SLIP39 shares to be able to do a passphrase recovery...</p>
 <p>Basic Bitcoin Command, so no need to specify <code>--wallet-type</code> This will support all Bitcoin address types (Legacy, Segwit or Native Segwit) without the need to add any additional parameters.
-<div class="highlight"><pre><span></span><code>python btcrecover.py --slip39 --addrs bc1q76szkxz4cta5p5s66muskvads0nhwe5m5w07pq --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --slip39-shares &quot;hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing&quot; &quot;hearing echo academic agency deliver join grant laden index depart deadline starting duration loud crystal bulge gasoline injury tofu together&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --slip39 --addrs bc1q76szkxz4cta5p5s66muskvads0nhwe5m5w07pq --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --slip39-shares "hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing" "hearing echo academic agency deliver join grant laden index depart deadline starting duration loud crystal bulge gasoline injury tofu together"
 </code></pre></div>
 <br></p>
 <p>Basic Ethereum Command, so need to specifcy the <code>--wallet-type</code> (But can leave off the <code>--bip39</code> argument, as it is implied)
-<div class="highlight"><pre><span></span><code>python btcrecover.py --slip39 --wallet-type ethereum --addrs 0x0Ef61684B1E671dcBee4D51646cA6247487Ef91a --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --slip39-shares &quot;hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing&quot; &quot;hearing echo academic agency deliver join grant laden index depart deadline starting duration loud crystal bulge gasoline injury tofu together&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --slip39 --wallet-type ethereum --addrs 0x0Ef61684B1E671dcBee4D51646cA6247487Ef91a --addr-limit 10 --passwordlist ./docs/Usage_Examples/common_passwordlist.txt --slip39-shares "hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing" "hearing echo academic agency deliver join grant laden index depart deadline starting duration loud crystal bulge gasoline injury tofu together"
 </code></pre></div></p>
 <h2 id="raw-private-keys">Raw Private Keys</h2>
 <p>BTCRecover an also be used to recover from situations where you have a damaged private key. </p>
@@ -2889,7 +2970,7 @@ Basic Litecoin Wallet with "btcr-test-password" as the salt. (Like what memwalle
 </code></pre></div>
 <h2 id="xlm-wallets">XLM Wallets</h2>
 <p>Basic XLM Wallet with the passphrase 'btcr-test-password'
-<div class="highlight"><pre><span></span><code>python btcrecover.py --mnemonic &quot;doctor giant eternal huge improve suit service poem logic dynamic crane summer exhibit describe later suit dignity ahead unknown fall syrup mirror nurse season&quot; --addrs GBPYX2ELQ6YTAF7DXER7RCQJR2HXXFX6HUZKWEZD3B6RKOLDSJF7UGXK --addr-limit 2 --no-eta --wallet-type xlm --passwordlist &quot;.\docs\Usage_Examples\common_passwordlist.txt&quot;
+<div class="highlight"><pre><span></span><code>python btcrecover.py --mnemonic "doctor giant eternal huge improve suit service poem logic dynamic crane summer exhibit describe later suit dignity ahead unknown fall syrup mirror nurse season" --addrs GBPYX2ELQ6YTAF7DXER7RCQJR2HXXFX6HUZKWEZD3B6RKOLDSJF7UGXK --addr-limit 2 --no-eta --wallet-type xlm --passwordlist ".\docs\Usage_Examples\common_passwordlist.txt"
 </code></pre></div></p>
 
 
@@ -2926,6 +3007,11 @@ Basic Litecoin Wallet with "btcr-test-password" as the salt. (Like what memwalle
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/claude" class="md-author" title="@claude">
+          
+          <img src="https://avatars.githubusercontent.com/u/81847?u=577eaff0520b33aadc0f9fb6d11f5cdb2dd9486e&v=4&size=72" alt="Claude">
+        </a>
+      
       
       
     </nav>
@@ -2950,7 +3036,7 @@ Basic Litecoin Wallet with "btcr-test-password" as the salt. (Like what memwalle
       
 <ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
     Page Contributors
-    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li></ul>
+    <ul class="contributors" data-bi-name="contributors"><li><a href="" data-bi-name="contributorprofile">3rdIteration - </a></li><li><a href="" data-bi-name="contributorprofile">web-flow - </a></li><li><a href="" data-bi-name="contributorprofile">Claude - </a></li></ul>
 </ul>
 <footer class="md-footer">
   

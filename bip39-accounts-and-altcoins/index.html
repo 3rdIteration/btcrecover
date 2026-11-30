@@ -364,6 +364,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Programmatic & AI-Tool Interfaces
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../donate/" class="md-tabs__link">
         
   
@@ -1576,6 +1595,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../Blockchain_v5_Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blockchain.com v5 wallet format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras/" class="md-nav__link">
         
   
@@ -1924,6 +1971,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../Programmatic_and_AI_Interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programmatic & AI-Tool Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../donate/" class="md-nav__link">
         
   
@@ -1989,18 +2063,18 @@
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/0&#39;/0&#39;/0 #Bitcoin BIP44 (Legacy, generally addresses starting with 1)
-m/49&#39;/0&#39;/0&#39;/0 #Bitcoin BIP49 (Segwit, generally addresses starting with 3)
-m/84&#39;/0&#39;/0&#39;/0 #Bitcoin BIP84 (Native Segwit, generally addresses starting with bc1q)
-m/86&#39;/0&#39;/0&#39;/0 #Bitcoin BIP86 (Taproot, generally addresses starting with bc1p)
-m/0&#39;/0 #BRD Wallet (and other older BTC wallets)
+m/44'/0'/0'/0 #Bitcoin BIP44 (Legacy, generally addresses starting with 1)
+m/49'/0'/0'/0 #Bitcoin BIP49 (Segwit, generally addresses starting with 3)
+m/84'/0'/0'/0 #Bitcoin BIP84 (Native Segwit, generally addresses starting with bc1q)
+m/86'/0'/0'/0 #Bitcoin BIP86 (Taproot, generally addresses starting with bc1p)
+m/0'/0 #BRD Wallet (and other older BTC wallets)
 #m/0 #Coldcard Address Explorer Default Legacy Account (Removed as default in mid 2021)
-#m/86&#39;/0&#39;/0&#39; #Taproot addresses for OrdinalsWallet
+#m/86'/0'/0' #Taproot addresses for OrdinalsWallet
 
-# This is also the pathlist you want to use for &quot;Generic&quot; BIP39 wallets and altcoins (Wallet-Type BIP39 or Bitcoin Standard)
-#m/44&#39;/330&#39;/0&#39;/0 #Terra Station
+# This is also the pathlist you want to use for "Generic" BIP39 wallets and altcoins (Wallet-Type BIP39 or Bitcoin Standard)
+#m/44'/330'/0'/0 #Terra Station
 </code></pre></div></td></tr></table></div></p>
 <p><strong>Electrum (Electrum.txt)</strong>
 <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span>
@@ -2014,8 +2088,8 @@ m/0&#39;/0 #BRD Wallet (and other older BTC wallets)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 m/0 #Electrum Legacy Wallets (BTC + Alts) 
-m/0&#39;/0 #Electrum Segwit Wallets ( BTC + Alts) &amp; Legacy 2FA Keystore 1
-# m/1&#39;/0 #Electrum Segwit Wallets ( BTC + Alts) &amp; Legacy 2FA Keystore 2
+m/0'/0 #Electrum Segwit Wallets ( BTC + Alts) &amp; Legacy 2FA Keystore 1
+# m/1'/0 #Electrum Segwit Wallets ( BTC + Alts) &amp; Legacy 2FA Keystore 2
 </code></pre></div></td></tr></table></div></p>
 <h3 id="bitcoin-cash">Bitcoin Cash</h3>
 <p><strong>BCH.txt</strong>
@@ -2032,10 +2106,10 @@ m/0&#39;/0 #Electrum Segwit Wallets ( BTC + Alts) &amp; Legacy 2FA Keystore 1
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/0&#39;/0&#39;/0 #Bitcoin BIP44 (Pre-Fork)
-m/44&#39;/145&#39;/0&#39;/0 #BCH BIP44 (Post-Fork)
+m/44'/0'/0'/0 #Bitcoin BIP44 (Pre-Fork)
+m/44'/145'/0'/0 #BCH BIP44 (Post-Fork)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="cardano">Cardano</h3>
 <p>Cardano handles this a bit differently as there are major differences between how different vendors implement Cardano account derivation.
@@ -2057,12 +2131,12 @@ By default, BTCRecover will check all three "Shelly" derivation types and this c
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-icarus:1852&#39;/1815&#39;/0&#39; #Shelley Era Wallets (Adalite, Yoroi, Deadalus, Atomic, Ellipal, Trezor T (When using a seed length less than 24 words)
-ledger:1852&#39;/1815&#39;/0&#39; #Shelley Era Wallets (Adalite, Yoroi) when used with a Ledger Nano
-trezor:1852&#39;/1815&#39;/0&#39; #Shelley Era Wallets (Adalite, Yoroi) when used with a Trezor T (Only needed if 24 word seed used, if 12 word seed used then Icarus derivation works fine)
-#byron:1852&#39;/1815&#39;/0&#39; #Byron Era Yoroi Wallets (Currently unsupported)
+icarus:1852'/1815'/0' #Shelley Era Wallets (Adalite, Yoroi, Deadalus, Atomic, Ellipal, Trezor T (When using a seed length less than 24 words)
+ledger:1852'/1815'/0' #Shelley Era Wallets (Adalite, Yoroi) when used with a Ledger Nano
+trezor:1852'/1815'/0' #Shelley Era Wallets (Adalite, Yoroi) when used with a Trezor T (Only needed if 24 word seed used, if 12 word seed used then Icarus derivation works fine)
+#byron:1852'/1815'/0' #Byron Era Yoroi Wallets (Currently unsupported)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="dash">Dash</h3>
 <p><strong>Dash.txt</strong>
@@ -2078,9 +2152,9 @@ trezor:1852&#39;/1815&#39;/0&#39; #Shelley Era Wallets (Adalite, Yoroi) when use
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/5&#39;/0&#39;/0 #Default BIP44 P2PKH
+m/44'/5'/0'/0 #Default BIP44 P2PKH
 </code></pre></div></td></tr></table></div></p>
 <h3 id="digibyte">DigiByte</h3>
 <p><strong>DGB.txt</strong>
@@ -2098,11 +2172,11 @@ m/44&#39;/5&#39;/0&#39;/0 #Default BIP44 P2PKH
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/20&#39;/0&#39;/0 #BIP44 (Legacy)
-m/49&#39;/20&#39;/0&#39;/0 #BIP49 (Segwit)
-m/84&#39;/20&#39;/0&#39;/0 #BIP84 (Native Segwit)
+m/44'/20'/0'/0 #BIP44 (Legacy)
+m/49'/20'/0'/0 #BIP49 (Segwit)
+m/84'/20'/0'/0 #BIP84 (Native Segwit)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="ethereum">Ethereum</h3>
 <p><strong>ETH.txt</strong>
@@ -2137,28 +2211,28 @@ m/84&#39;/20&#39;/0&#39;/0 #BIP84 (Native Segwit)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/60&#39;/0&#39; #Ethereum Coinomi &amp; Ledger Legacy
-m/44&#39;/60&#39;/0&#39;/0 #Ethereum MEW, Trezor, etc (Binance Smart Chain uses this path too...)
-m/44&#39;/1&#39;/0&#39;/0 #Trezor Testnets (Selectable in Metamask, etc)
+m/44'/60'/0' #Ethereum Coinomi &amp; Ledger Legacy
+m/44'/60'/0'/0 #Ethereum MEW, Trezor, etc (Binance Smart Chain uses this path too...)
+m/44'/1'/0'/0 #Trezor Testnets (Selectable in Metamask, etc)
 
 # Other Eth clones that can be used with the Eth wallet type
-#m/44&#39;/61&#39;/0&#39;/0 #ETC
-#m/44&#39;/60&#39;/160720&#39;/0&#39; #ETC Coinomi &amp; Ledger Legacy
-#m/44&#39;/137&#39;/0&#39;/0 #RSK
-#m/44&#39;/178&#39;/0&#39;/0 #POA 
-#m/44&#39;/242&#39;/0&#39;/0 #NIM (Nimiq)
-#m/44&#39;/425&#39;/0&#39;/0 #AION
-#m/44&#39;/500&#39;/0&#39;/0 #THETA
-#m/44&#39;/714&#39;/0&#39;/0 #Smart Chain Legacy
-#m/44&#39;/818&#39;/0&#39;/0 #VET
-#m/44&#39;/820&#39;/0&#39;/0 #CLO
-#m/44&#39;/889&#39;/0&#39;/0 #TOMO
-#m/44&#39;/1001&#39;/0&#39;/0 #TT
-#m/44&#39;/5718350&#39;/0&#39;/0 #WAN
-#m/44&#39;/6060&#39;/0&#39;/0 #GO
-#m/44&#39;/3030&#39;/0&#39;/0 #Hendra ECDSA EVM (Doesn&#39;t work for 25519 keys)
+#m/44'/61'/0'/0 #ETC
+#m/44'/60'/160720'/0' #ETC Coinomi &amp; Ledger Legacy
+#m/44'/137'/0'/0 #RSK
+#m/44'/178'/0'/0 #POA 
+#m/44'/242'/0'/0 #NIM (Nimiq)
+#m/44'/425'/0'/0 #AION
+#m/44'/500'/0'/0 #THETA
+#m/44'/714'/0'/0 #Smart Chain Legacy
+#m/44'/818'/0'/0 #VET
+#m/44'/820'/0'/0 #CLO
+#m/44'/889'/0'/0 #TOMO
+#m/44'/1001'/0'/0 #TT
+#m/44'/5718350'/0'/0 #WAN
+#m/44'/6060'/0'/0 #GO
+#m/44'/3030'/0'/0 #Hendra ECDSA EVM (Doesn't work for 25519 keys)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="groestlcoin">Groestlcoin</h3>
 <p><strong>GRS.txt</strong>
@@ -2176,11 +2250,11 @@ m/44&#39;/1&#39;/0&#39;/0 #Trezor Testnets (Selectable in Metamask, etc)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/17&#39;/0&#39;/0 #BIP44 (Legacy)
-m/49&#39;/17&#39;/0&#39;/0 #BIP49 (Segwit)
-m/84&#39;/17&#39;/0&#39;/0 #BIP84 (Native Segwit)
+m/44'/17'/0'/0 #BIP44 (Legacy)
+m/49'/17'/0'/0 #BIP49 (Segwit)
+m/84'/17'/0'/0 #BIP84 (Native Segwit)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="litecoin">Litecoin</h3>
 <p><strong>LTC.txt</strong>
@@ -2199,12 +2273,12 @@ m/84&#39;/17&#39;/0&#39;/0 #BIP84 (Native Segwit)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/2&#39;/0&#39;/0 #Litecoin BIP44 (Legacy, generally addresses starting with L)
-m/49&#39;/2&#39;/0&#39;/0 #Litecoin BIP49 (Segwit, generally addresses starting with M)
-m/84&#39;/2&#39;/0&#39;/0 #Litecoin BIP84 (Native Segwit, generally addresses starting with ltc1)
-m/44&#39;/60&#39;/0&#39;/0 #Atomic wallet... (WTF... Avoid this wallet...)
+m/44'/2'/0'/0 #Litecoin BIP44 (Legacy, generally addresses starting with L)
+m/49'/2'/0'/0 #Litecoin BIP49 (Segwit, generally addresses starting with M)
+m/84'/2'/0'/0 #Litecoin BIP84 (Native Segwit, generally addresses starting with ltc1)
+m/44'/60'/0'/0 #Atomic wallet... (WTF... Avoid this wallet...)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="monacoin">Monacoin</h3>
 <p><strong>MONA.txt</strong>
@@ -2222,11 +2296,11 @@ m/44&#39;/60&#39;/0&#39;/0 #Atomic wallet... (WTF... Avoid this wallet...)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/22&#39;/0&#39;/0 #BIP44 (Legacy)
-m/49&#39;/22&#39;/0&#39;/0 #BIP49 (Segwit)
-m/84&#39;/22&#39;/0&#39;/0 #BIP84 (Native Segwit)
+m/44'/22'/0'/0 #BIP44 (Legacy)
+m/49'/22'/0'/0 #BIP49 (Segwit)
+m/84'/22'/0'/0 #BIP84 (Native Segwit)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="ripple">Ripple</h3>
 <p><strong>XRP.txt</strong>
@@ -2242,9 +2316,9 @@ m/84&#39;/22&#39;/0&#39;/0 #BIP84 (Native Segwit)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/144&#39;/0&#39;/0 #BIP44 (Legacy)
+m/44'/144'/0'/0 #BIP44 (Legacy)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="vertcoin">Vertcoin</h3>
 <p><strong>VTC.txt</strong>
@@ -2262,11 +2336,11 @@ m/44&#39;/144&#39;/0&#39;/0 #BIP44 (Legacy)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/28&#39;/0&#39;/0 #BIP44 (Legacy)
-m/49&#39;/28&#39;/0&#39;/0 #BIP49 (Segwit)
-m/84&#39;/28&#39;/0&#39;/0 #BIP84 (Native Segwit)
+m/44'/28'/0'/0 #BIP44 (Legacy)
+m/49'/28'/0'/0 #BIP49 (Segwit)
+m/84'/28'/0'/0 #BIP84 (Native Segwit)
 </code></pre></div></td></tr></table></div></p>
 <h3 id="zilliqa">Zilliqa</h3>
 <p><strong>ZIL.txt</strong>
@@ -2282,9 +2356,9 @@ m/84&#39;/28&#39;/0&#39;/0 #BIP84 (Native Segwit)
 # To Disable a derivation path, add # at the start of the line... (This will improve performance)
 #
 # To check the second (or third) account for a given wallet type, you can generally increment the last number
-# Eg: Ledger Eth - Second Account would be m/44&#39;/60&#39;/1&#39;
+# Eg: Ledger Eth - Second Account would be m/44'/60'/1'
 #
-m/44&#39;/313&#39;/0&#39;/0 #Non-Hardened derivation, used in Zillet, Atomic Wallet (Not Ledger Nano)
+m/44'/313'/0'/0 #Non-Hardened derivation, used in Zillet, Atomic Wallet (Not Ledger Nano)
 </code></pre></div></td></tr></table></div></p>
 <h2 id="custom-derivation-paths">Custom Derivation Paths</h2>
 <p>You can also edit the files in the common-derivation-pathslists folder to either add, or remove derivation paths that will be searched, as removing those that aren't required will speed things up a bit... </p>
