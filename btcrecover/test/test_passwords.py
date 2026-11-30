@@ -1585,6 +1585,12 @@ class Test07WalletDecryption(unittest.TestCase):
     def test_hodlhodl_official_vector_cpu(self):
         self.wallet_tester("hodlhodl-seed-real.txt", correct_pass="gg5GvNZAwgWQeVS")
 
+    # A real encrypted_seed created on hhtestnet.com (live site, 310000 iters);
+    # testnet throwaway. End-to-end check against an actual HodlHodl wallet.
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    def test_hodlhodl_live_testnet_cpu(self):
+        self.wallet_tester("hodlhodl-seed-live-testnet.txt", correct_pass="btcr-test-password!!")
+
     def test_bitcoincore_pywallet(self):
         self.wallet_tester("bitcoincore-pywallet-dumpwallet.txt")
 
