@@ -1571,6 +1571,10 @@ class Test07WalletDecryption(unittest.TestCase):
     def test_metamask_JSON_Android_cpu(self):
         self.wallet_tester("metamask.android.persist-root")
 
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    def test_hodlhodl_cpu(self):
+        self.wallet_tester("hodlhodl-seed.txt")
+
     def test_bitcoincore_pywallet(self):
         self.wallet_tester("bitcoincore-pywallet-dumpwallet.txt")
 

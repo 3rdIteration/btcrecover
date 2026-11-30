@@ -3718,6 +3718,125 @@ class WalletMetamask(object):
 
         return False, count
 
+############### HodlHodl ###############
+
+@register_wallet_class
+class WalletHodlHodl(object):
+    opencl_algo = -1
+
+    _using_extract = False
+
+    # HodlHodl (https://hodlhodl.com) stores each user's BIP32 seed encrypted with a
+    # client-side "payment password". The encrypted blob is a single ASCII string:
+    #
+    #     ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:10000
+    #
+    #   * ciphertext_hex = 12-byte AES-GCM IV  ||  AES-128-GCM ciphertext  ||  16-byte GCM tag
+    #   * salt_hex       = PBKDF2 salt (HodlHodl also sets it to HMAC-SHA256(password, seed)[:16])
+    #
+    # Key derivation:  aesKey = PBKDF2-HMAC-SHA256(password, salt, dkLen=16, iterations=10000)
+    # A wrong password simply fails AES-128-GCM authentication, so the GCM tag is a
+    # self-contained password oracle with no false positives (unlike heuristic wallets).
+    #
+    # NOTE: unlike most btcrecover wallets, this blob is the *entire encrypted seed* -
+    # recovering the password yields the actual signing key. It must be treated as
+    # sensitive key material and never shared.
+    _blob_re = re.compile(r"ES1:([0-9a-fA-F]+):([0-9a-fA-F]+):pbkdf2:10000")
+
+    def data_extract_id():
+        return "hh"
+
+    @staticmethod
+    def is_wallet_file(wallet_file):
+        wallet_file.seek(0)
+        try:
+            data = wallet_file.read(MAX_WALLET_FILE_SIZE).decode("utf-8", "ignore")
+        except Exception:
+            return False
+        return WalletHodlHodl._blob_re.search(data) is not None
+
+    def __init__(self, loading=False):
+        assert loading, 'use load_from_* to create a ' + self.__class__.__name__
+        pbkdf2_library_name = load_pbkdf2_library().__name__
+        aes_library_name    = load_aes256_library().__name__
+        if not hasattr(AES, "MODE_GCM"):
+            error_exit("HodlHodl recovery requires PyCryptodome (for AES-GCM); the pure-python AES fallback is not supported")
+        global normalize
+        from unicodedata import normalize
+        self._iter_count = 10000
+        self._passwords_per_second = 400000 if pbkdf2_library_name == "hashlib" else 100000
+        self._passwords_per_second /= self._iter_count
+        if aes_library_name != "Crypto" and self._passwords_per_second > 2000:
+            self._passwords_per_second = 2000
+
+    def __setstate__(self, state):
+        # (re-)load the required libraries after being unpickled
+        load_pbkdf2_library(warnings=False)
+        load_aes256_library(warnings=False)
+        global normalize
+        from unicodedata import normalize
+        self.__dict__ = state
+
+    def passwords_per_seconds(self, seconds):
+        return max(int(round(self._passwords_per_second * seconds)), 1)
+
+    # Build a wallet object from an "ES1:...:pbkdf2:10000" blob (found anywhere in text)
+    @classmethod
+    def _from_blob(cls, blob_text):
+        match = cls._blob_re.search(blob_text)
+        if not match:
+            raise ValueError("not a recognizable HodlHodl 'ES1:...:pbkdf2:10000' encrypted-seed blob")
+        ciphertext_field = binascii.unhexlify(match.group(1))
+        salt             = binascii.unhexlify(match.group(2))
+        # ciphertext_field must hold at least the 12-byte IV, >=1 byte of ciphertext, and the 16-byte tag
+        if len(ciphertext_field) < 12 + 1 + 16:
+            raise ValueError("HodlHodl ciphertext is too short to contain IV + data + GCM tag")
+        self = cls(loading=True)
+        self.iv         = ciphertext_field[:12]
+        self.ciphertext = ciphertext_field[12:-16]
+        self.auth_tag   = ciphertext_field[-16:]
+        self.salt       = salt
+        return self
+
+    # Load a HodlHodl encrypted-seed blob from a text file
+    @classmethod
+    def load_from_filename(cls, wallet_filename):
+        with open(wallet_filename, "rb") as wallet_file:
+            data = wallet_file.read(MAX_WALLET_FILE_SIZE).decode("utf-8", "ignore")
+        return cls._from_blob(data)
+
+    # Import an extracted HodlHodl blob. The extract carries the full encrypted seed
+    # (there is no way to make it safe to share, unlike most other extract types); it
+    # exists only so the recovery can be moved to another *trusted* machine.
+    @classmethod
+    def load_from_data_extract(cls, file_data):
+        return cls._from_blob(file_data.decode("utf-8", "ignore"))
+
+    def difficulty_info(self):
+        return str(self._iter_count) + " PBKDF2-SHA256 iterations, AES-128-GCM"
+
+    def return_verified_password_or_false(self, passwords):  # HodlHodl
+        return self._return_verified_password_or_false_cpu(passwords)
+
+    # This is the time-consuming function executed by worker thread(s). It returns a tuple:
+    # if a password is correct return it, else return False for item 0; return a count of
+    # passwords checked for item 1.
+    def _return_verified_password_or_false_cpu(self, arg_passwords):  # HodlHodl
+        # HodlHodl's browser client feeds the password to WebCrypto PBKDF2 as raw UTF-8
+        # bytes (no Unicode normalization), so match that exactly.
+        passwords = map(lambda p: p.encode("utf_8", "ignore"), arg_passwords)
+
+        for count, password in enumerate(passwords, 1):
+            key = hashlib.pbkdf2_hmac("sha256", password, self.salt, self._iter_count, 16)  # 16 bytes => AES-128
+            try:
+                AES.new(key, AES.MODE_GCM, nonce=self.iv).decrypt_and_verify(self.ciphertext, self.auth_tag)
+            except ValueError:
+                continue  # GCM tag mismatch => wrong password
+            # The GCM tag authenticates the password; return the match.
+            return password.decode("utf_8", "replace"), count
+
+        return False, count
+
 ############### Bither ###############
 
 @register_wallet_class

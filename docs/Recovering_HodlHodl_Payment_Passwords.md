@@ -15,11 +15,10 @@ and how to extract it.** It does not cover running the search itself — for tha
 see [TUTORIAL.md](TUTORIAL.md) and the
 [Typos Quick Start Guide](Typos_Quick_Start_Guide.md).
 
-> **Status:** Native HodlHodl support in *btcrecover* is **planned, not yet
-> merged**. This guide documents the data-collection step, which is the same
-> regardless of implementation details, so that the information is ready when the
-> wallet type lands. The "Running the recovery" section below marks the
-> command-line interface as provisional.
+> **Status:** *btcrecover* has native support for the HodlHodl encrypted-seed
+> blob (the `WalletHodlHodl` type). It is **auto-detected** — point `--wallet` at
+> a text file containing the `ES1:...` blob and *btcrecover* recognizes it; there
+> is no `--wallet-type` to set.
 
 ----------
 
@@ -172,27 +171,31 @@ cheap — this is a fast search, well suited to the typo/tokenlist tooling.
 
 ----------
 
-## Running the recovery (provisional) ##
+## Running the recovery ##
 
-> The command-line interface below is **provisional** and depends on the HodlHodl
-> wallet type being merged into *btcrecover*. It is included to show how the
-> collected data is intended to be used.
+Save the `ES1:...` blob on its own line in a plain text file (e.g.
+`hodlhodl_seed.txt`) and point `--wallet` at it — *btcrecover* auto-detects the
+HodlHodl type.
 
 Because your scenario is "my password is *almost* right — maybe one character is
 missing, extra, or wrong," the [typos engine](Typos_Quick_Start_Guide.md) is the
-right tool. You give your best-guess password as the base token and let
-*btcrecover* try small edits around it, for example:
+right tool. Put your best-guess password on a single line in `best-guess.txt` and
+let *btcrecover* try small edits around it. The example below allows **one** typo
+that is either an inserted character, a deleted character, or a replaced
+character (`%P` is the "any printable ASCII" wildcard):
 
 ```
-python btcrecover.py --wallet-type hodlhodl --wallet hodlhodl_seed.txt \
-    --typos 2 --typos-insert 1 --typos-delete 1 --typos-replace " " \
-    --tokenlist ./my-best-guess.txt
+python btcrecover.py --wallet hodlhodl_seed.txt \
+    --passwordlist best-guess.txt \
+    --typos 1 --typos-insert %P --typos-delete --typos-replace %P
 ```
 
-(where `hodlhodl_seed.txt` contains just the `ES1:...` blob). The specific flags
-you want depend on how you think the password differs from what you remember —
-see the [Typos Quick Start Guide](Typos_Quick_Start_Guide.md) for the full menu
-(`--typos-capslock`, `--typos-case`, `--typos-swap`, `--typos-repeat`, etc.).
+Raise `--typos` to `2` (and add `--max-typos-insert`/`--max-typos-replace` to
+keep the search space sane) if you think more than one character is off. The
+specific flags you want depend on how you think the password differs from what
+you remember — see the [Typos Quick Start Guide](Typos_Quick_Start_Guide.md) for
+the full menu (`--typos-capslock`, `--typos-case`, `--typos-swap`,
+`--typos-repeat`, etc.).
 
 When the password is found, *btcrecover* reports it; you can then log in to
 HodlHodl normally (or, with items 3–4 above, derive the `m/i` key yourself to
