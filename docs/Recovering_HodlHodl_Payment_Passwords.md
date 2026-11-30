@@ -54,13 +54,16 @@ Treat the `ES1:` blob exactly like a live private key / wallet backup:
 |---|------|-----------|------------|
 | 1 | **Encrypted seed blob** (`ES1:<ciphertext_hex>:<salt_hex>:pbkdf2:<iterations>`) | **Yes** | Your whole seed, encrypted with the payment password. This is the thing *btcrecover* decrypts. |
 | 2 | **Your best guess at the payment password** | **Yes** (in practice) | The known-mostly-correct password. The search is built *around* this (one character off, extra/missing character, wrong case, etc.). |
-| 3 | **Escrow index** `i` (`contract.escrow.index`) | Optional | Lets you re-derive the per-contract key (`m/i`) once the password is found, to double-check it against the on-chain escrow. |
-| 4 | **Escrow / multisig address** for the contract | Optional | A second confirmation target — the recovered key's pubkey should appear in that address's 2-of-3 witness script. |
+| 3 | **Escrow index** `i` (`contract.escrow.index`) | For payout | Derives the per-contract key at `m/i`. Needed to verify the recovered key against the escrow and to build a payout transaction. |
+| 4 | **Escrow / multisig address** for the contract | For payout | The on-chain 2-of-3 address the funds sit in. |
+| 5 | **Witness script** (the `OP_2 <server> <seller> <buyer> OP_3 CHECKMULTISIG` redeem script) | For off-platform payout only | The 2-of-3 redeem script. Only required if you extract funds without HodlHodl (see "Getting the funds out"). |
 
-Items 3 and 4 are **not needed to find the password** — the encryption uses
-AES-GCM, whose authentication tag is a self-contained correctness check (a wrong
-password simply fails to decrypt). They are only useful for *confirming* that the
-recovered seed maps to the specific contract you care about.
+Items 3–5 are **not needed to find the password** — the encryption uses AES-GCM,
+whose authentication tag is a self-contained correctness check (a wrong password
+simply fails to decrypt). You need them *after* recovery, to derive the key and
+build/verify the payout (see "Getting the funds out" below). Items 3 and 4 appear
+in the contract data (`contract.escrow.index`, the escrow address); the witness
+script is shown on the contract / in the deposit details.
 
 ### What the blob looks like ###
 
@@ -217,9 +220,79 @@ you remember — see the [Typos Quick Start Guide](Typos_Quick_Start_Guide.md) f
 the full menu (`--typos-capslock`, `--typos-case`, `--typos-swap`,
 `--typos-repeat`, etc.).
 
-When the password is found, *btcrecover* reports it; you can then log in to
-HodlHodl normally (or, with items 3–4 above, derive the `m/i` key yourself to
-co-sign the escrow release).
+When the password is found, *btcrecover* reports it. Getting the actual coins out
+is a separate step, covered next.
+
+----------
+
+## Getting the funds out ##
+
+Recovering the password gives you your **key**, but the escrow is **2-of-3**
+(buyer, seller, HodlHodl), so a payout always needs a **second** signature. There
+are two ways to get it, and which one applies depends on whether your counterparty
+is reachable.
+
+### Path A — through HodlHodl (you + the server) ###
+
+The normal route: log in to HodlHodl with the recovered payment password and
+complete the release/refund in the UI (or API). HodlHodl adds the **server's**
+signature as the second key, and the funds go to your account-level **designated
+release address** (which can't be set per-contract, and changing it needs an
+email-confirmation code). This needs only **you + HodlHodl** — no counterparty —
+so it's the path to use when the other party is unavailable or uncooperative. It
+does require working HodlHodl **account access** (login / API key / 2FA) in
+addition to the recovered password.
+
+### Path B — off-platform, without HodlHodl (you + your counterparty) ###
+
+If HodlHodl is down or won't help, the buyer and seller together hold 2 of the 3
+keys, so the two of you can build and broadcast the payout yourselves — no server
+involvement. A community single-page tool, **`escrow_extractor`**, does exactly
+this: each party enters their *encrypted seed*, *payment password* and *derivation
+index* (item 3) to derive their key, one party builds a partially signed
+transaction from the *escrow address* (item 4) and *witness script* (item 5), and
+the other co-signs and broadcasts it via a public Esplora endpoint. The seed and
+password never leave the page; only the escrow address, UTXOs and the final signed
+transaction touch the network. (It implements the same `ES1` decrypt as
+*btcrecover* and accepts both the `10000` and `310000` iteration counts.)
+
+> **This path needs your counterparty's cooperation** — their key is the
+> mandatory second signature. If the counterparty is **not available**, Path B
+> cannot complete on its own, and you must use **Path A** (HodlHodl's server
+> signature) instead. There is no way to satisfy the 2-of-3 with your key alone.
+
+Even when you intend to use Path A, `escrow_extractor` (or btcrecover itself) is
+useful as an **offline sanity check**: it confirms your recovered password
+actually decrypts the seed and derives the expected escrow key/address, without
+touching your HodlHodl account. It is third-party software that handles your seed
+and password, so review it and run it **offline** on a trusted machine.
+
+----------
+
+## After a successful recovery (if someone else recovered it for you) ##
+
+Recovery exposes your **seed**, not just the password — and the seed is the
+account's permanent master secret. If a recovery service (or anyone) ran the
+decryption, they now know your seed, and that cannot be un-learned:
+
+ * **Changing your *payment* password does not help against them.** It only
+   re-encrypts the *same* seed under a new password; someone who already has the
+   plaintext seed can re-derive every `m/i` key regardless. The payment password
+   only protects the seed from people who *don't* have it yet.
+ * **You can keep using the account** — knowing your seed alone doesn't let anyone
+   move funds, because every escrow still needs a *second* key. For contracts with
+   ordinary, unrelated counterparties, a third party who knows your seed holds no
+   second key, so they can't touch those funds.
+ * **The real danger is trading with that person as your counterparty.** If you
+   open a contract where the recovery helper is the buyer/seller on the other
+   side, they legitimately hold one of the other two keys — combined with your
+   seed-derived key that's 2-of-3, and they could drain *that* escrow unilaterally.
+   So: **don't trade with anyone who has recovered your seed.**
+ * **Lock down the account access** that recovery required: change your *account*
+   login password and reset 2FA, so whoever helped can no longer log in, fetch
+   release transactions, or change your release address.
+ * For maximum caution, settle existing contracts, move the funds to a wallet you
+   control, and use a **fresh account/seed** for future trading.
 
 ----------
 
