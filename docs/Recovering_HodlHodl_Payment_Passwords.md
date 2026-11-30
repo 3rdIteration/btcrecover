@@ -223,6 +223,35 @@ the full menu (`--typos-capslock`, `--typos-case`, `--typos-swap`,
 When the password is found, *btcrecover* reports it. Getting the actual coins out
 is a separate step, covered next.
 
+### Try it against the bundled test wallet ###
+
+The repository ships a real (testnet, throwaway) HodlHodl encrypted seed at
+[`btcrecover/test/test-wallets/hodlhodl-seed-live-testnet.txt`](../btcrecover/test/test-wallets/hodlhodl-seed-live-testnet.txt),
+created on the live `hhtestnet.com` site (310000 iterations). Its payment password
+is `btcr-test-password!!`. Use it to confirm your install works end to end.
+
+**1. Exact-match sanity check** — should print `Password found`:
+
+```
+printf 'btcr-test-password!!\n' > guess.txt
+python btcrecover.py --wallet btcrecover/test/test-wallets/hodlhodl-seed-live-testnet.txt \
+    --passwordlist guess.txt --skip-pre-start --dsw
+```
+
+**2. Typo-recovery demo** — pretend you only remember `btcr-test-password!` (one
+`!` missing) and let *btcrecover* recover the full password by trying one inserted
+character:
+
+```
+printf 'btcr-test-password!\n' > guess.txt
+python btcrecover.py --wallet btcrecover/test/test-wallets/hodlhodl-seed-live-testnet.txt \
+    --passwordlist guess.txt --typos 1 --typos-insert %P --skip-pre-start --dsw
+```
+
+Both print `Password found: 'btcr-test-password!!'`. (The `--dsw` flag just
+suppresses the "run offline" security warning for this known-safe test wallet;
+drop it when recovering a real wallet.)
+
 ----------
 
 ## Getting the funds out ##
