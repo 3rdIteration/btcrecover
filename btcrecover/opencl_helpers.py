@@ -216,6 +216,26 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
             )
         return
 
+    # Password recovery for HodlHodl encrypted seeds (PBKDF2-HMAC-SHA256,
+    # dkLen=16 for AES-128-GCM). Uses the same optimised pbkdf2_sha256_32.cl
+    # kernel as WalletMetamask/WalletDogechain above; the kernel computes a
+    # full 32-byte PBKDF2 block and cl_pbkdf2 truncates it to 16 bytes (a valid
+    # PBKDF2 output prefix). Note this kernel's salt buffer is fixed at 32
+    # bytes; real HodlHodl blobs always carry a 16-byte salt, but fall back to
+    # CPU for anything longer rather than silently truncate the salt.
+    elif type(loaded_wallet) is btcrecover.btcrpass.WalletHodlHodl:
+        if len(loaded_wallet.salt) > 32:
+            print("OpenCL: HodlHodl blob has a", len(loaded_wallet.salt),
+                  "byte salt (unusually long); falling back to CPU")
+            loaded_wallet.opencl_algo = -1
+            return
+        loaded_wallet.opencl_context_pbkdf2_sha256 = (
+            loaded_wallet.opencl_algo.cl_pbkdf2_init(
+                "sha256", len(loaded_wallet.salt), 16
+            )
+        )
+        return
+
     # Seed Recovery for Cardano Wallets
     elif type(loaded_wallet) is btcrecover.btcrseed.WalletCardano:
         loaded_wallet.opencl_context_pbkdf2_sha512_saltlist = (

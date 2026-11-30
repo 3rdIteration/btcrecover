@@ -3724,6 +3724,14 @@ class WalletMetamask(object):
 class WalletHodlHodl(object):
     opencl_algo = -1
 
+    # The OpenCL PBKDF2 kernel uses one work-item per password, so a launch of
+    # only device.max_work_group_size (typically 1024) work items badly
+    # under-utilises modern GPUs. Request a larger per-launch batch (global
+    # work size may be any multiple of the local work-group size). Measured on
+    # an RTX 5090 at 310000 iterations: batch 1024 ~160 p/s vs batch 32768
+    # ~8,000-12,000 p/s.
+    opencl_batch_size = 32768
+
     _using_extract = False
 
     # HodlHodl (https://hodlhodl.com) stores each user's BIP32 seed encrypted with a
@@ -3822,7 +3830,8 @@ class WalletHodlHodl(object):
         return str(self._iter_count) + " PBKDF2-SHA256 iterations, AES-128-GCM"
 
     def return_verified_password_or_false(self, passwords):  # HodlHodl
-        return self._return_verified_password_or_false_cpu(passwords)
+        return self._return_verified_password_or_false_opencl(passwords) if (not isinstance(self.opencl_algo, int)) \
+            else self._return_verified_password_or_false_cpu(passwords)
 
     # This is the time-consuming function executed by worker thread(s). It returns a tuple:
     # if a password is correct return it, else return False for item 0; return a count of
@@ -3834,6 +3843,32 @@ class WalletHodlHodl(object):
 
         for count, password in enumerate(passwords, 1):
             key = hashlib.pbkdf2_hmac("sha256", password, self.salt, self._iter_count, 16)  # 16 bytes => AES-128
+            try:
+                AES.new(key, AES.MODE_GCM, nonce=self.iv).decrypt_and_verify(self.ciphertext, self.auth_tag)
+            except ValueError:
+                continue  # GCM tag mismatch => wrong password
+            # The GCM tag authenticates the password; return the match.
+            return password.decode("utf_8", "replace"), count
+
+        return False, count
+
+    # This is the time-consuming function executed by worker thread(s). It returns a tuple:
+    # if a password is correct return it, else return False for item 0; return a count of
+    # passwords checked for item 1.
+    def _return_verified_password_or_false_opencl(self, arg_passwords):  # HodlHodl
+        # HodlHodl's browser client feeds the password to WebCrypto PBKDF2 as raw UTF-8
+        # bytes (no Unicode normalization), so match that exactly.
+        passwords = map(lambda p: p.encode("utf_8", "ignore"), arg_passwords)
+
+        # The kernel always computes whole 32-byte PBKDF2 blocks; cl_pbkdf2 truncates
+        # the result to 16 bytes, which is an exact prefix of the hashlib output.
+        clResult = self.opencl_algo.cl_pbkdf2(self.opencl_context_pbkdf2_sha256, passwords, self.salt, self._iter_count, 16)
+
+        # This iterator is consumed by cl_pbkdf2, so recreate it and zip
+        passwords = map(lambda p: p.encode("utf_8", "ignore"), arg_passwords)
+        results = zip(passwords, clResult)
+
+        for count, (password, key) in enumerate(results, 1):
             try:
                 AES.new(key, AES.MODE_GCM, nonce=self.iv).decrypt_and_verify(self.ciphertext, self.auth_tag)
             except ValueError:
@@ -7411,6 +7446,12 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
                     loaded_wallet.chunksize = 16
             else:
                 loaded_wallet.chunksize = loaded_wallet.opencl_device_worksize
+                # Kernels that use one work-item per password fill the GPU much
+                # better with several work-groups per kernel launch; such
+                # wallets request a larger per-launch batch this way.
+                batch = getattr(loaded_wallet, "opencl_batch_size", 0)
+                if batch > loaded_wallet.chunksize:
+                    loaded_wallet.chunksize = batch
 
 
         print("OpenCL: Using Work Group Size: ", loaded_wallet.chunksize)

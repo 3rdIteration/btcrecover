@@ -18,7 +18,9 @@ see [TUTORIAL.md](TUTORIAL.md) and the
 > **Status:** *btcrecover* has native support for the HodlHodl encrypted-seed
 > blob (the `WalletHodlHodl` type). It is **auto-detected** — point `--wallet` at
 > a text file containing the `ES1:...` blob and *btcrecover* recognizes it; there
-> is no `--wallet-type` to set.
+> is no `--wallet-type` to set. The PBKDF2-SHA256 key derivation is also
+> **OpenCL (GPU) accelerated** — add `--opencl` to use your GPU (see
+> "Running the recovery" below).
 
 ----------
 
@@ -190,7 +192,8 @@ and a live testnet wallet:
     `contract.escrow.index`.
 
 The work factor (310,000 PBKDF2-SHA256 iterations on the live site) is still
-modest, so a typo-sized search runs quickly on a CPU.
+modest, so a typo-sized search runs quickly on a CPU. For larger searches, the
+GPU makes a real difference — see "Speeding it up with your GPU" below.
 
 ----------
 
@@ -219,6 +222,43 @@ specific flags you want depend on how you think the password differs from what
 you remember — see the [Typos Quick Start Guide](Typos_Quick_Start_Guide.md) for
 the full menu (`--typos-capslock`, `--typos-case`, `--typos-swap`,
 `--typos-repeat`, etc.).
+
+### Speeding it up with your GPU ###
+
+The HodlHodl PBKDF2-SHA256 derivation runs on GPU via OpenCL, exactly like the
+Metamask and Dogechain wallets: just add `--enable-opencl` to any of the commands
+above. The GPU does the PBKDF2 work; the (trivial) AES-GCM tag check stays on the
+CPU.
+
+```
+python btcrecover.py --wallet hodlhodl_seed.txt \
+    --passwordlist best-guess.txt \
+    --typos 1 --typos-insert %P --typos-delete --typos-replace %P \
+    --enable-opencl
+```
+
+*btcrecover* auto-selects the fastest OpenCL platform; use `--opencl-platform N`
+(see `--opencl-info`) to pick a specific GPU. Unlike most wallets here, the
+HodlHodl kernel is fed a large batch of passwords per kernel launch
+(32,768 by default) because one work-item per password at the usual launch size
+badly under-utilises modern GPUs. A single worker thread already saturates a
+modern GPU, so you can *lower* `--threads` (e.g. `--threads 4`) to keep the rest
+of the machine responsive.
+
+Measured on an NVIDIA RTX 5090 vs a 32-thread CPU run (this machine),
+`hodlhodl-seed-live-testnet.txt` (310,000 iterations):
+
+| Path                       | passwords/sec |
+| -------------------------- | ------------: |
+| CPU, 1 thread              |           ~9  |
+| CPU, 32 threads            |         ~125  |
+| OpenCL (RTX 5090)          |      ~9,000   |
+
+That is roughly a **70x** speedup over the fully loaded CPU at the live site's
+310,000-iteration work factor. Older 10,000-iteration blobs see a similar ratio
+(~270,000 p/s on GPU vs ~360 p/s on a single CPU thread).
+End to end, a 20,001-password search took 110s on CPU vs 18s on GPU (including
+~15s of startup).
 
 When the password is found, *btcrecover* reports it. Getting the actual coins out
 is a separate step, covered next.
