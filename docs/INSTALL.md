@@ -111,7 +111,7 @@ source, `import coincurve` fails at runtime with
 `wallycore` package also has no Android/aarch64 wheel and its source build fails.
 As a result, the only secp256k1 backend that works on Termux is the bundled
 **pure-Python** implementation — which is correct but around 100× slower for
-public-key derivation (see [secp256k1 Backends](#secp256k1-backends-coincurve--wallycore--pure-python)).
+public-key derivation (see [secp256k1 Backends](#secp256k1-backends-coincurve-wallycore-pure-python)).
 
 Two practical consequences:
 
@@ -201,7 +201,7 @@ If neither coincurve nor wallycore can be installed, BTCRecover falls back to
 the bundled pure-Python implementation (with a startup warning) — correct, but
 around 100× slower for public-key derivation. You can force a backend with the
 `BTCR_BACKEND` environment variable (see
-[secp256k1 Backends](#secp256k1-backends-coincurve--wallycore--pure-python)).
+[secp256k1 Backends](#secp256k1-backends-coincurve-wallycore-pure-python)).
 
 **Caveat for `requirements-full.txt` on Python 3.14:** the HD-wallet packages
 `bip-utils` (and the packages that depend on it — `py_crypto_hd_wallet`,
