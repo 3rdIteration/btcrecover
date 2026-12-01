@@ -46,6 +46,7 @@ nav:
         - Extracting Private Keys from Wallet Files (Decrypt & Dump): Decrypting_dumping_walletfiles.md
         - Basic Password/Passphrase Recovery Examples: Usage_Examples/basic_password_recoveries.md
     - Wallet Types:
+        - Overview: Wallet_Types/index.md
         - BitGo KeyCard: Wallet_Types/BitGo.md
         - Block.io: Wallet_Types/Block.io.md
         - Blockchain.com: Wallet_Types/Blockchain.com.md
