@@ -117,11 +117,23 @@ typo.
 
 ## Security note ##
 
-Unlike most wallet types *btcrecover* supports, this file contains your **entire
-encrypted seed**, so recovering the password yields the *actual signing key* for
-your side of the escrow. Treat the blob as live key material: run the recovery
-only on a computer you trust, and don't hand the blob to anyone you wouldn't trust
-with the coins.
+Recovering the payment password gives you **one** of the escrow's three keys — and
+on its own that cannot move any funds, because a payout needs **2 of 3**
+signatures. The second signature has to come from either:
+
+* **HodlHodl**, which only co-signs through your account and is gated behind your
+  **2FA**; or
+* **the counterparty** (i.e. their seed).
+
+So someone who obtained only your encrypted seed, *without* your 2FA, would also
+need the **counterparty's** seed before they could sign anything. And on newer
+accounts the encrypted seed is **per contract**, so a single compromised blob
+exposes only that one contract — not your whole account. (The legacy exchange
+instead uses one account-wide seed, so there the exposure spans every escrow
+derived from it.)
+
+The blob is still your own key material, so keep it private and run the recovery
+on a computer you trust — but it is not, by itself, enough to spend your escrow.
 
 ----------
 
