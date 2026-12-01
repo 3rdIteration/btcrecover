@@ -45,6 +45,8 @@ nav:
         - Trustless (or Cloud) Recovery - Creating Wallet Extracts: Extract_Scripts.md
         - Extracting Private Keys from Wallet Files (Decrypt & Dump): Decrypting_dumping_walletfiles.md
         - Basic Password/Passphrase Recovery Examples: Usage_Examples/basic_password_recoveries.md
+    - Wallet Types:
+        - HodlHodl: Wallet_Types/HodlHodl.md
     - Usage Examples:
         - Examples Overview: Usage_Examples/UsageExamples.md
         - Basic Seed Recovery Examples: Usage_Examples/basic_seed_recoveries.md
