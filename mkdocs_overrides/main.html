@@ -12,6 +12,19 @@
 </script>
 {% endblock %}
 
+{% block content %}
+{% set recovery_help %}
+<div class="recovery-help-callout" markdown="0" style="margin:1.5em 0;padding:1em 1.25em;border:1px solid #5DBEAD;border-left:4px solid #5DBEAD;border-radius:.4rem;background:rgba(93,190,173,.08);">
+  <strong>Stuck on this recovery?</strong><br>
+  Book a one-hour session and I&rsquo;ll walk you through it, or ask about a <strong>trusted recovery</strong> where I run it for you.
+  <a href="https://cryptoguide.tips/recovery-services-consultations/">Get recovery help &rarr;</a>
+</div>
+{% endset %}
+{{ recovery_help }}
+{{ super() }}
+{{ recovery_help }}
+{% endblock %}
+
 {% block footer %}
 <ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
     Page Contributors
