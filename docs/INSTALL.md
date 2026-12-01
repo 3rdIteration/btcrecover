@@ -241,7 +241,7 @@ This command will take a few minutes to run and should complete without errors, 
 
 **If you want to install all requirements for all wallet types, you can simply use the command `pip3 install -r requirements-full.txt`**
 
-Locate your wallet type in the list below, and follow the instructions for only the sections listed next to your wallet.
+Locate your wallet type in the list below, and follow the instructions for only the sections listed next to your wallet. Wallet types not listed below (for example Metamask, Ethereum keystores, Coinomi, imToken, BitGo and HodlHodl) just need [PyCryptoDome](#pycryptodome) — or simply install everything with `requirements-full.txt` as noted above.
 
  * Bitcoin Core - optional: [PyCryptoDome](#pycryptodome)
  * MultiBit Classic - recommended: [PyCryptoDome](#pycryptodome)

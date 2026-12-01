@@ -78,5 +78,14 @@ Benchmarks / About / AI-Assisted / Donate
    password), btc.com/blocktrail, Bither, mSIGNA, MultiBit HD, bitcoinj/Hive.
 5. **Trim `Usage_Examples/basic_password_recoveries.md`** to concept-level types
    (BIP38/BIP39/SLIP39/brainwallet/raw/XLM) once every wallet has a page.
-6. **Prune `INSTALL.md`** dependency list to match currently-supported wallets;
-   clean the `Extract_Scripts.md` Blockchain prose.
+6. **`INSTALL.md` / `Extract_Scripts.md`** — add a note to the INSTALL dependency
+   list for newer wallet types (rather than deleting still-accurate legacy
+   entries); clean the stale Blockchain.com download-tool prose in
+   `Extract_Scripts.md`.
+
+---
+
+**Status:** steps 1–6 complete on branch `hodlhodl-payment-password`. Follow-ups
+noted but not done: add `basic_wallet_scanning.md` to the nav; reframe
+`TUTORIAL.md` as a pure overview; optionally prune defunct wallets (Hive for
+OS X, KnC) from the INSTALL list.
