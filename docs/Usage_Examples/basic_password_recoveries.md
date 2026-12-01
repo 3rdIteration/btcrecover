@@ -338,6 +338,7 @@ Do a basic recovery with a command like the one below. (This command uses a samp
 ```
 python btcrecover.py --wallet ./btcrecover/test/test-wallets/utc-keystore-v3-scrypt-myetherwallet.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
 ```
+See the [Ethereum Keystore wallet page](../Wallet_Types/Ethereum_Keystore.md) for how to obtain the keystore file and more notes.
 
 ## imToken Wallet Keystores
 Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
@@ -351,6 +352,7 @@ Do a basic recovery with a command like the one below. (This command uses a samp
 ```
 python btcrecover.py --wallet ./btcrecover/test/test-wallets/bitgo_keycard_userkey.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
 ```
+See the [BitGo KeyCard wallet page](../Wallet_Types/BitGo.md) for how to obtain the user key and more notes.
 
 ## Toastwallet Passphrase
 Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
@@ -358,6 +360,8 @@ Do a basic recovery with a command like the one below. (This command uses a samp
 python btcrecover.py --wallet ./btcrecover/test/test-wallets/toastwallet.txt --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
 ```
 _You can also dump the private keys from the wallet file by adding the `--dump-privkeys` argument_
+
+See the [Toastwallet wallet page](../Wallet_Types/Toastwallet.md) for how to obtain the backup file and more notes.
 
 ## SLIP39 Passphrases
 This uses much of the same syntax as recovering BIP39 passphrases. BTCRecover currently supports most of the coins that are supported by the Trezor T.

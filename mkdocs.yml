@@ -46,14 +46,17 @@ nav:
         - Extracting Private Keys from Wallet Files (Decrypt & Dump): Decrypting_dumping_walletfiles.md
         - Basic Password/Passphrase Recovery Examples: Usage_Examples/basic_password_recoveries.md
     - Wallet Types:
+        - BitGo KeyCard: Wallet_Types/BitGo.md
         - Block.io: Wallet_Types/Block.io.md
         - Blockchain.com: Wallet_Types/Blockchain.com.md
         - Coinomi: Wallet_Types/Coinomi.md
         - Dogechain.info: Wallet_Types/Dogechain.info.md
+        - Ethereum Keystore: Wallet_Types/Ethereum_Keystore.md
         - HodlHodl: Wallet_Types/HodlHodl.md
         - imToken: Wallet_Types/imToken.md
         - Metamask: Wallet_Types/Metamask.md
         - MultiBit Classic: Wallet_Types/MultiBit_Classic.md
+        - Toastwallet: Wallet_Types/Toastwallet.md
         - Yoroi: Wallet_Types/Yoroi.md
     - Usage Examples:
         - Examples Overview: Usage_Examples/UsageExamples.md
