@@ -285,37 +285,7 @@ How to get root access on your particular phone is beyond the scope of this docu
 For iOS users, the file that you are looking for should have the same name and be in a similar location, but you will need a Jailbroken device to be able to access it.
 
 ### Downloading Blockchain.com wallet files ###
-Downloading these kinds of wallet files id done via your browser, through the "Developer Tools" feature.
-
-Basically you need to attempt to log in to your wallet (even with the wrong password) and save the wallet file that is downloaded as part of this process.
-
-Once you are at the blockchain.com wallet login page, with the developer tools open in your browser, you will need to do the following steps:
-
-1) Select the Network tab
-
-2) Enter your Wallet ID, Enter a placeholder password (you can enter anything)
-
-3) Approve the login via email authentication (if applicable)
-
-4) Enter your 2fa code (if applicable) and click Log In (It will say "Wrong Password", but this is normal)
-
-5) Select the "wallet" items
-
-6) Select the "Response" tab 
-
-7) There are two possible ways that the wallet data may be presented. The main difference will be the filename for the response that contains the wallet payload.
-
-It will look like this:
-
-![Download Blockchain Wallet](download_blockchain_com_wallet.png)
-
-Or this
-
-![Download Blockchain Wallet Alt](download_blockchain_com_wallet_alt.png)
-
-In both instances, what we want is the "payload"
-
-Once you have a response that looks like wallet data, right click on the wallet item, copy it and paste it in to a file using a text editor...
+This has moved to the dedicated [Blockchain.com wallet page](Wallet_Types/Blockchain.com.md#getting-your-wallet-file), which covers downloading the wallet file (via the download tool or your browser's Developer Tools) along with the recovery commands and notes.
 
 ### Downloading Dogechain.info wallet files ###
 Downloading these kinds of wallet files id done via your browser, through the "Developer Tools" feature.
