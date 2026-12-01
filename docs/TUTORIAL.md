@@ -208,95 +208,28 @@ If you'd just like to test your token file and/or chosen typos, you can use the 
 The `| more` at the end (the `|` symbol is a shifted `\` backslash) will introduce a pause after each screenful of passwords.
 
 ### Extracting Yoroi Master Key ###
-**Chrome Based Browser Wallets**
-
-You will need to first open your Yoroi Wallet, then enable open the Developer Tools in your browser. 
-
-You then need to navigate to "Application" (Chrome), go to the "IndexedDB" section, open the "Yoroi-Schema" and navigate to the "Key" section. 
-
-You will then see a list of master keys. You probably want the first Encrypted Key, as shown below:
-
-![Yoroi_Masterkey](Yoroi_Extract_MasterKey_Chrome.jpg)
-
-You can then click on the "Hash" field and select Copy. This string is what you will use with the `--yoroi-master-password` argument
-
-**Firefox Browser Wallets**
-
-You can find the data by accessing the .sqlite file directly for the extension.
-
-This will be found in your browser profile folder (This location of this will vary based on your environment) for the extension. You can see an example of were this file was found for a Windows environment in the very top of the screenshot below.
-
-![Yoroi_Masterkey](Yoroi_Extract_MasterKey_Firefox.jpg)
-
-You can then simply open it with a text editor and look for the string "Hash" or "isEncrypted", your encrypted Master-Password will be visible in clear text. (Highlighted in green in the screenshot above) 
-
-This string is what you will use with the `--yoroi-master-password` argument
+This has moved to the dedicated [Yoroi wallet page](Wallet_Types/Yoroi.md#getting-your-master-key), which covers extracting the master key (Chrome IndexedDB or the Firefox `.sqlite` file) and running the recovery.
 
 ### Finding MultiBit Classic Wallet Files ###
-
-There are two different files that *btcrecover* can be used wth for this type of wallet. While you can run BTCRecover with MultiBit Classic .wallet files, you are far better off using MultiBit private key backup files. These private key backup files are much faster to try passwords against (Faster by a factor of over 1,000) These key backup files are created when you first add a password to your MultiBit Classic wallet, and after that each time you add a new receiving address or change your wallet password. 
-
-These are key backups are created in the`key-backup` directory that's near the wallet file.
-
-For the default wallet that is created when MultiBit is first installed, this directory is located here:
-
-    %appdata%\MultiBit\multibit-data\key-backup
-
-The key files have names which look like `walletname-20140407200743.key`. If you've created additional wallets, their `key-backup` directories will be located elsewhere and it's up to you to locate them. Once you have, choose the most recent `.key` file and copy it into the directory containing `btcrecover.py` for it to use.
+This has moved to the dedicated [MultiBit Classic wallet page](Wallet_Types/MultiBit_Classic.md#getting-your-wallet-file), which covers locating the `.key` backup and running the recovery.
 
 ### Finding Metamask Wallet Files ###
 This has moved to the dedicated [Metamask wallet page](Wallet_Types/Metamask.md#getting-your-wallet-file), which covers locating the wallet file (Chrome extension folders for Metamask/Binance/Ronin, Firefox/iOS vault, and mobile `persist-root`) along with the recovery commands and notes.
 
 ### Finding Coinomi Wallet Files ###
-**Note: This only supports wallets that are protected by a password. If you selected "no password", "biometrics" or "password + biometrics" then you will also need information from your phones keystore... (Which may be impossible to retrieve)**
-
-The first step for Coinomi depends on which platform you are running it on.
-
-For Windows users, it's simply a case of navigating to %localappdata%\Coinomi\Coinomi\wallets and you will find your wallet files. 
-
-For Android users, you will need to have a rooted phone which will allow you to access the .wallet file in the Coinomi. (It should be found in the folder data\data\com.coinomi.wallet\files\wallets) How to get root access on your particular phone is beyond the scope of this document, but be warned that some methods of rooting your phone will involve a factory reset.
-
-If there are mulitiple wallets there and you are not sure which is the correct one, the name of each wallet can be found in clear text at the end of the file. [See the test wallets included with this repository in ./btcrecover/test/test-wallets](https://github.com/3rdIteration/btcrecover/tree/master/btcrecover/test/test-wallets) for an example)
+This has moved to the dedicated [Coinomi wallet page](Wallet_Types/Coinomi.md#getting-your-wallet-file), which covers locating the wallet file and running the recovery.
 
 ### Finding imToken Wallet Files ###
-For Android users, you will need to have a rooted phone which will allow you to access the files.
-
-The main wallet file is located at `/data/data/im.token.app/files/wallets/identity.json`
-
-How to get root access on your particular phone is beyond the scope of this document, but be warned that some methods of rooting your phone will involve a factory reset.
-
-For iOS users, the file that you are looking for should have the same name and be in a similar location, but you will need a Jailbroken device to be able to access it.
+This has moved to the dedicated [imToken wallet page](Wallet_Types/imToken.md#getting-your-wallet-file), which covers locating `identity.json` and running the recovery.
 
 ### Downloading Blockchain.com wallet files ###
 This has moved to the dedicated [Blockchain.com wallet page](Wallet_Types/Blockchain.com.md#getting-your-wallet-file), which covers downloading the wallet file (via the download tool or your browser's Developer Tools) along with the recovery commands and notes.
 
 ### Downloading Dogechain.info wallet files ###
-Downloading these kinds of wallet files id done via your browser, through the "Developer Tools" feature.
-
-Basically you need to attempt to log in to your wallet (even with the wrong password) and save the wallet file that is downloaded as part of this process.
-
-![Download Dodgechain Wallet](download_dogechain_wallet.png)
+This has moved to the dedicated [Dogechain.info wallet page](Wallet_Types/Dogechain.info.md#getting-your-wallet-file) (note: dogechain.info has shut down, but saved wallet files can still be recovered).
 
 ### Downloading block.io wallet files ###
-Downloading these kinds of wallet files id done via your browser, through the "Developer Tools" feature.
-
-Basically you need to log in to your wallet and then go in to the "Settings" screen, once there you can open the "Developer tools" in your browser.
-
-1) Select the Network tab
-
-2) Enter a placeholder PIN in the "Current PIN" field. (This can be anything, eg: "123")
-
-3) Enter a placeholder password in the New Secret PIN field. (This can be anything, but must be valid, eg: btcrtestpassword2022)
-
-4) Click "Change Secret PIN" (This will give an error that your Secret PIN is incorrect, but that doesn't matter...)
-
-5) Select "Responses"
-
-6) Select the initiate_change_secrets file.
-
-7) Once you have a response that looks like wallet data, copy it and paste it in to a text file. This is your wallet file...
-
-![Download Block IO Wallet](download_block_io_wallet.png)
+This has moved to the dedicated [Block.io wallet page](Wallet_Types/Block.io.md#getting-your-wallet-file), which covers obtaining the wallet file and running the recovery.
 
 ### Bitcoin Wallet for Android/BlackBerry Spending PINs ###
 
