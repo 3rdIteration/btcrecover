@@ -316,8 +316,9 @@ addition to the recovered password.
 
 If HodlHodl is down or won't help, the buyer and seller together hold 2 of the 3
 keys, so the two of you can build and broadcast the payout yourselves — no server
-involvement. A community single-page tool, **`escrow_extractor`**, does exactly
-this: each party enters their *encrypted seed*, *payment password* and *derivation
+involvement. HodlHodl publishes a single-page tool for exactly this,
+[**`escrow_extractor`**](https://gitlab.com/hodlhodl-public/escrow_extractor):
+each party enters their *encrypted seed*, *payment password* and *derivation
 index* (item 3) to derive their key, one party builds a partially signed
 transaction from the *escrow address* (item 4) and *witness script* (item 5), and
 the other co-signs and broadcasts it via a public Esplora endpoint. The seed and
