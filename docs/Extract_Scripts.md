@@ -26,7 +26,7 @@ If you'd prefer to download just a single extract script, please select the one 
  * MultiBit Classic - <https://github.com/3rditeration/btcrecover/raw/master/extract-scripts/extract-multibit-privkey.py>
  * MultiBit HD - <https://github.com/3rditeration/btcrecover/raw/master/extract-scripts/extract-multibit-hd-data.py>
 
-If you're on Windows, you will also need to install the latest version of Python 3.7 or above. For any other wallets, just follow the [instructions to install Python here](INSTALL.md#2-install-python).
+If you're on Windows, you will also need to install a current version of Python 3. For any other wallets, just follow the [instructions to install Python here](INSTALL.md#2-install-python).
 
 ----------
 
@@ -91,9 +91,7 @@ Without access to the rest of your wallet file, it is impossible the decrypted p
 
 ## Usage for Blockchain.com ##
 
-[Firstly you download the wallet file as per the documentation here:](./TUTORIAL.md#downloading-blockchaincom-wallet-files)
-
-When prompted, enter your wallet ID and then approve the login request on the email account associated with the wallet. Once the login is approved, your wallet.aes.json file will be saved to you PC.
+First, obtain your `wallet.aes.json` wallet file — see the [Blockchain.com wallet page](./Wallet_Types/Blockchain.com.md#getting-your-wallet-file) for how to download it from your browser (using your wallet ID and 2FA if enabled).
 
 Next you'll need to open a Command Prompt window and type something like this :
 

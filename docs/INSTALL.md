@@ -111,7 +111,7 @@ source, `import coincurve` fails at runtime with
 `wallycore` package also has no Android/aarch64 wheel and its source build fails.
 As a result, the only secp256k1 backend that works on Termux is the bundled
 **pure-Python** implementation — which is correct but around 100× slower for
-public-key derivation (see [secp256k1 Backends](#secp256k1-backends)).
+public-key derivation (see [secp256k1 Backends](#secp256k1-backends-coincurve-wallycore-pure-python)).
 
 Two practical consequences:
 
@@ -201,7 +201,7 @@ If neither coincurve nor wallycore can be installed, BTCRecover falls back to
 the bundled pure-Python implementation (with a startup warning) — correct, but
 around 100× slower for public-key derivation. You can force a backend with the
 `BTCR_BACKEND` environment variable (see
-[secp256k1 Backends](#secp256k1-backends)).
+[secp256k1 Backends](#secp256k1-backends-coincurve-wallycore-pure-python)).
 
 **Caveat for `requirements-full.txt` on Python 3.14:** the HD-wallet packages
 `bip-utils` (and the packages that depend on it — `py_crypto_hd_wallet`,
@@ -241,7 +241,7 @@ This command will take a few minutes to run and should complete without errors, 
 
 **If you want to install all requirements for all wallet types, you can simply use the command `pip3 install -r requirements-full.txt`**
 
-Locate your wallet type in the list below, and follow the instructions for only the sections listed next to your wallet.
+Locate your wallet type in the list below, and follow the instructions for only the sections listed next to your wallet. Wallet types not listed below (for example Metamask, Ethereum keystores, Coinomi, imToken, BitGo and HodlHodl) just need [PyCryptoDome](#pycryptodome) — or simply install everything with `requirements-full.txt` as noted above.
 
  * Bitcoin Core - optional: [PyCryptoDome](#pycryptodome)
  * MultiBit Classic - recommended: [PyCryptoDome](#pycryptodome)

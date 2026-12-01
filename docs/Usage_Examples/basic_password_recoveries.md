@@ -314,49 +314,11 @@ Basic Litecoin Wallet with "btcr-test-password" as the salt. (Like what memwalle
 python btcrecover.py --warpwallet --warpwallet-salt btcr-test-password --crypto litecoin --addrs LeBzGzZFxRUzzRAtm8EB2Dw74jRfQqUZeq --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
 ```
 
-## Block.io Wallets
-You would first download the wallet file using the instructions in the extract scripts section of the documentation.
+## Wallet-file password recoveries
 
-You would then do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
-```
-python btcrecover.py --wallet ./btcrecover/test/test-wallets/block.io.request.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
-```
+Wallets that have their own file — Blockchain.com, Metamask, Electrum, Bitcoin Core, Coinomi, Block.io, Dogechain.info, Ethereum keystores, imToken, BitGo, Toastwallet, HodlHodl and more — each have a dedicated page under **[Wallet Types](../Wallet_Types/index.md)**, with where to find the file, a runnable example, and wallet-specific notes.
 
-## Dogechain.info Wallets
-You would first download the wallet file using the instructions in the extract scripts section of the documentation. You can also use an extract script to securely run dogechain.info wallets on rented hardware. [See here for more info about Extract Scripts...](Extract_Scripts.md#usage-for-dogechaininfo)
-
-You would then do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
-
-```
-python btcrecover.py --wallet ./btcrecover/test/test-wallets/dogechain.wallet.aes.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
-```
-
-## Ethereum Keystores
-Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
-
-```
-python btcrecover.py --wallet ./btcrecover/test/test-wallets/utc-keystore-v3-scrypt-myetherwallet.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
-```
-
-## imToken Wallet Keystores
-Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
-
-```
-python btcrecover.py --wallet ./btcrecover/test/test-wallets/imtoken-identity.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
-```
-
-## Bitgo KeyCard User Key
-Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
-```
-python btcrecover.py --wallet ./btcrecover/test/test-wallets/bitgo_keycard_userkey.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
-```
-
-## Toastwallet Passphrase
-Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
-```
-python btcrecover.py --wallet ./btcrecover/test/test-wallets/toastwallet.txt --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
-```
-_You can also dump the private keys from the wallet file by adding the `--dump-privkeys` argument_
+The examples below cover recovery inputs that are **not** a wallet file (encrypted keys, passphrases, brainwallets and raw private keys).
 
 ## SLIP39 Passphrases
 This uses much of the same syntax as recovering BIP39 passphrases. BTCRecover currently supports most of the coins that are supported by the Trezor T.

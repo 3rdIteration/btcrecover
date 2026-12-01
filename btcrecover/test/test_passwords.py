@@ -1906,6 +1906,57 @@ class Test07WalletDecryption(unittest.TestCase):
     def test_metamask_JSON_Android_cpu(self):
         self.wallet_tester("metamask.android.persist-root")
 
+    # Synthetic vector at the current live-site work factor (310000 PBKDF2 iters);
+    # together with the official 10000-iter vector below this checks that the
+    # iteration count is parsed from the blob rather than hard-coded.
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    def test_hodlhodl_cpu(self):
+        self.wallet_tester("hodlhodl-seed.txt")
+
+    # HodlHodl's own published test vector from https://hodlhodl.com/api/docs
+    # (payment password "gg5GvNZAwgWQeVS"); confirms the AES-128-GCM / PBKDF2
+    # path against real data, not just a self-generated fixture.
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    def test_hodlhodl_official_vector_cpu(self):
+        self.wallet_tester("hodlhodl-seed-real.txt", correct_pass="gg5GvNZAwgWQeVS")
+
+    # A real encrypted_seed created on hhtestnet.com (live site, 310000 iters);
+    # testnet throwaway. End-to-end check against an actual HodlHodl wallet.
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    def test_hodlhodl_live_testnet_cpu(self):
+        self.wallet_tester("hodlhodl-seed-live-testnet.txt", correct_pass="btcr-test-password!!")
+
+    def hodlhodl_opencl_tester(self, walletfile, correct_pass):
+        btcrpass.loaded_wallet = btcrpass.WalletHodlHodl.load_from_filename(os.path.join(WALLET_DIR, walletfile))
+
+        btcrecover.opencl_helpers.auto_select_opencl_platform(btcrpass.loaded_wallet)
+
+        btcrecover.opencl_helpers.init_opencl_contexts(btcrpass.loaded_wallet)
+
+        self.assertEqual(btcrpass.WalletHodlHodl._return_verified_password_or_false_opencl(btcrpass.loaded_wallet,
+            [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]), (False, 2),
+            "Platform:" + str(btcrpass.loaded_wallet.opencl_platform) + " found a false positive")
+        self.assertEqual(btcrpass.WalletHodlHodl._return_verified_password_or_false_opencl(btcrpass.loaded_wallet,
+            [tstr("btcr-wrong-password-3"), tstr(correct_pass), tstr("btcr-wrong-password-4")]), (tstr(correct_pass), 2),
+            "Platform:" + str(btcrpass.loaded_wallet.opencl_platform) + " failed to find password")
+
+        del btcrpass.loaded_wallet
+
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(has_any_opencl_devices, "requires OpenCL and a compatible device")
+    def test_hodlhodl_OpenCL_Brute(self):
+        self.hodlhodl_opencl_tester("hodlhodl-seed.txt", "btcr-test-password")
+
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(has_any_opencl_devices, "requires OpenCL and a compatible device")
+    def test_hodlhodl_official_vector_OpenCL_Brute(self):
+        self.hodlhodl_opencl_tester("hodlhodl-seed-real.txt", "gg5GvNZAwgWQeVS")
+
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(has_any_opencl_devices, "requires OpenCL and a compatible device")
+    def test_hodlhodl_live_testnet_OpenCL_Brute(self):
+        self.hodlhodl_opencl_tester("hodlhodl-seed-live-testnet.txt", "btcr-test-password!!")
+
     def test_bitcoincore_pywallet(self):
         self.wallet_tester("bitcoincore-pywallet-dumpwallet.txt")
 

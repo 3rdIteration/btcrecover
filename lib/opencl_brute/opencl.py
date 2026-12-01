@@ -62,7 +62,7 @@ class opencl_interface:
         platformNum,
         debug=0,
         write_combined_file=False,
-        maxWorkgroupSize=60000,
+        maxWorkgroupSize=None,
         inv_memory_density=1,
         N_value=15,
         openclDevice=0,
@@ -126,10 +126,19 @@ class opencl_interface:
                 self.is_apple_gpu = True
 
             if self.workgroupsize == 0:
-                self.workgroupsize = maxWorkgroupSize
-                self.workgroupsize = min(self.workgroupsize, device.max_work_group_size)
-            else:
-                self.workgroupsize = min(self.workgroupsize, device.max_work_group_size)
+                if maxWorkgroupSize is None:
+                    # Auto-select (legacy behaviour): cap the default to the
+                    # device's max local work-group size.
+                    self.workgroupsize = min(60000, device.max_work_group_size)
+                else:
+                    # An explicitly requested size is the per-launch *batch*
+                    # (global work size). Kernel launches pass local_size=NULL,
+                    # so the driver picks a local size <= max_work_group_size
+                    # and the global size may legitimately be larger (several
+                    # work-groups per launch). Capping it here would prevent
+                    # kernels that use one work item per password from filling
+                    # modern GPUs.
+                    self.workgroupsize = maxWorkgroupSize
 
             if self.computeunits == 0:
                 self.computeunits = device.max_compute_units
