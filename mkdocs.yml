@@ -48,15 +48,22 @@ nav:
     - Wallet Types:
         - Overview: Wallet_Types/index.md
         - BitGo KeyCard: Wallet_Types/BitGo.md
+        - Bitcoin Core: Wallet_Types/Bitcoin_Core.md
+        - bitcoinj / Hive: Wallet_Types/Bitcoinj.md
+        - Bither: Wallet_Types/Bither.md
         - Block.io: Wallet_Types/Block.io.md
         - Blockchain.com: Wallet_Types/Blockchain.com.md
+        - btc.com: Wallet_Types/btc.com.md
         - Coinomi: Wallet_Types/Coinomi.md
         - Dogechain.info: Wallet_Types/Dogechain.info.md
+        - Electrum: Wallet_Types/Electrum.md
         - Ethereum Keystore: Wallet_Types/Ethereum_Keystore.md
         - HodlHodl: Wallet_Types/HodlHodl.md
         - imToken: Wallet_Types/imToken.md
         - Metamask: Wallet_Types/Metamask.md
+        - mSIGNA: Wallet_Types/mSIGNA.md
         - MultiBit Classic: Wallet_Types/MultiBit_Classic.md
+        - MultiBit HD: Wallet_Types/MultiBit_HD.md
         - Toastwallet: Wallet_Types/Toastwallet.md
         - Yoroi: Wallet_Types/Yoroi.md
     - Usage Examples:
