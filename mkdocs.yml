@@ -60,8 +60,6 @@ nav:
         - Yoroi: Wallet_Types/Yoroi.md
     - Usage Examples:
         - Examples Overview: Usage_Examples/UsageExamples.md
-        - Basic Seed Recovery Examples: Usage_Examples/basic_seed_recoveries.md
-        - Basic Password/Passphrase Recovery Examples: Usage_Examples/basic_password_recoveries.md
         - Descrambling a 12 word seed: Usage_Examples/2020-05-02_Descrambling_a_12_word_seed/Example_Descrambling_a_12_word_seed.md
         - Recovering Blockchain.com wallet: Usage_Examples/2020-05-08_Recovering_Blockchain_Wallet_Passwords/Example_Recovering_Blockchain_Wallet_Passwords.md
         - Multi-Worker Descrambling: Usage_Examples/2020-05-23_multi_device_descrambling_12_word_seed_with_extras/Example_multi_device_descrambling_12_word_seed_with_extras.md

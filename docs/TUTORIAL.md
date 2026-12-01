@@ -268,7 +268,7 @@ If you are unsure of both your seed AND your BIP39 passphrase, then you will nee
 
 ### GPU acceleration for Bitcoin Core and Litecoin-Qt wallets ###
 
-*btcrecover* includes experimental support for using one or more graphics cards or dedicated accelerator cards to increase search performance. This can offer on the order of *100x* better performance with Bitcoin Unlimited/Classic/XT/Core or Litecoin-Qt wallets when enabled and correctly tuned.
+*btcrecover* can use one or more graphics cards (via OpenCL) to speed up the search for several wallet types — including Bitcoin Core, Blockchain.com (main and second password), Electrum passwords, and BIP39/Electrum seeds. Enable it with `--enable-opencl`.
 
 For more information, please see the [GPU Acceleration Guide](GPU_Acceleration.md).
 
