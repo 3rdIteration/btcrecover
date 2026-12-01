@@ -323,6 +323,24 @@ You would then do a basic recovery with a command like the one below. (This comm
 python btcrecover.py --wallet ./btcrecover/test/test-wallets/dogechain.wallet.aes.json --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
 ```
 
+## HodlHodl Wallets
+[HodlHodl](https://hodlhodl.com) escrows encrypt your BIP32 seed client-side with a "payment password", producing an `ES1:...:pbkdf2:<iterations>` blob. Recovering that password is useful if you have mistyped or partly forgotten it.
+
+How you obtain the wallet file depends on the product:
+
+* **Lend** (`lend.hodlhodl.com`), and most modern HodlHodl wallets, use a **unique payment password per contract**. Download that contract's wallet file with the **"Download backup"** button on the contract page — it is a small JSON file containing the `encryptedSeed` (plus the escrow address, derivation index and witness script).
+* The older P2P exchange uses a **single account-wide** payment password. While logged in, retrieve it from `https://hodlhodl.com/api/frontend/users/me` as the `encrypted_seed` field.
+
+Save the backup (either the JSON file or a plain-text file containing just the `ES1:` blob — both are auto-detected) and do a basic recovery with a command like the one below. (This command uses a sample wallet file bundled with BTCRecover)
+
+```
+python btcrecover.py --wallet ./btcrecover/test/test-wallets/hodlhodl-seed.txt --passwordlist ./docs/Usage_Examples/common_passwordlist.txt
+```
+
+The PBKDF2-SHA256 key derivation is OpenCL (GPU) accelerated — add `--enable-opencl` for a large speed-up (modern wallets use 310,000 iterations).
+
+**Note:** Unlike most supported wallets, this file contains your *entire* encrypted seed, so recovering the password yields the actual signing key. Treat it as sensitive key material and run the recovery only on a computer you trust.
+
 ## Ethereum Keystores
 Do a basic recovery with a command like the one below. (This command uses a sample wallet file bunlded with BTCRecover)
 
