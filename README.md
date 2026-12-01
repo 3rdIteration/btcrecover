@@ -14,7 +14,7 @@ For wallet password or passphrase recovery, it is primarily useful if you have a
 
 ## AI-Assisted Recovery
 
-If you'd like an AI coding agent (Claude Code, GitHub Copilot, ChatGPT, Cline, …) to walk you through using BTCRecover safely, this repository ships with a [`SKILL.md`](SKILL.md) prompt that teaches the agent the full recovery workflow. See [AI-Assisted Recovery](docs/AI_Assisted_Recovery.md) for where to install `SKILL.md` for each supported agent and for the safety rules to follow when the agent is running in the cloud.
+If you'd like an AI coding agent (Claude Code, GitHub Copilot, ChatGPT, Cline, …) to walk you through using BTCRecover safely, this repository ships with a [`SKILL.md`](https://github.com/3rdIteration/btcrecover/blob/master/SKILL.md) prompt that teaches the agent the full recovery workflow. See [AI-Assisted Recovery](docs/AI_Assisted_Recovery.md) for where to install `SKILL.md` for each supported agent and for the safety rules to follow when the agent is running in the cloud.
 
 If you need help, [your best bet is to look at my BTCRecover playlist on YouTube](https://www.youtube.com/playlist?list=PL7rfJxwogDzmd1IanPrmlTg3ewAIq-BZJ) and ask a question in the comments section for any of video closest to your situation.
 
@@ -91,6 +91,7 @@ If you need help, [your best bet is to look at my BTCRecover playlist on YouTube
      * [mSIGNA (CoinVault)](https://ciphrex.com/products/)
      * [Blockchain.com](https://blockchain.com/wallet)
      * [block.io](https://block.io/) (Recovery of wallet "Secret PIN")
+     * [HodlHodl / Lend](https://hodlhodl.com) escrow "payment password" (account-wide on the exchange, unique per contract on Lend)
      * [btc.com (aka blocktrail)](https://btc.com) (Recovery of wallet password, needed to decrypt the PDF backup sheets)
      * [pywallet --dumpwallet](https://github.com/jackjack-jj/pywallet) of Bitcoin Unlimited/Classic/XT/Core wallets
      * [Bitcoin Wallet for Android/BlackBerry](https://play.google.com/store/apps/details?id=de.schildbach.wallet) spending PINs and encrypted backups
@@ -114,7 +115,7 @@ If you need help, [your best bet is to look at my BTCRecover playlist on YouTube
      * [Dogecoin Wallet for Android](http://dogecoin.com/) encrypted backups
      * [Yoroi Wallet for Cardano](https://yoroi-wallet.com/#/) Master_Passwords extracted from the wallet data (In browser or on rooted/jailbroken phones)
      * [Ethereum UTC Keystore Files](https://myetherwallet.com) Ethereum Keystore files, typically used by wallets like MyEtherWallet, MyCrypto, etc. (Also often used by Eth clones like Theta, etc)
-     * [Damaged Raw Eth Private Keys]() Individual Private keys that are missing characters.
+     * Damaged Raw Eth Private Keys - Individual Private keys that are missing characters.
      * [Toastwallet](https://toastwallet.github.io/browser/) Toastwallet Passphrase
  * [Free and Open Source](http://en.wikipedia.org/wiki/Free_and_open-source_software) - anyone can download, inspect, use, and redistribute this software
  * Supported on Windows, Linux, and MacOS
@@ -143,7 +144,7 @@ If you don't know an address in the wallet that you are searching for, you can c
 
 ## Quick Start ##
 
-To try recovering your password or a BIP39 passphrase, please start with the **[Password Recovery Quick Start](docs/TUTORIAL.md#btcrecover-tutorial)**.
+To try recovering your password or a BIP39 passphrase, please start with the **[Password Recovery Quick Start](docs/TUTORIAL.md#btcrecoverpy-tutorial)**.
 
 If you mostly know your recovery seed/mnemonic (12-24 recovery words), but think there may be a mistake in it, please see the **[Seed Recovery Quick Start](docs/Seedrecover_Quick_Start_Guide.md)**.
 

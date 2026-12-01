@@ -66,14 +66,14 @@ Benchmarks / About / AI-Assisted / Donate
 1. **Staleness + quick wins** (DONE): fix Python-version lines, replace the
    legacy-GPU paragraph, add HodlHodl to the home page, de-duplicate the nav.
 2. **Wallet Types overview page** and make it the section landing page.
-3. **Rework `index.md`** into a concise "what can I recover?" router that links
-   each wallet to its Wallet Types page and lists the seed-recovery coins.
-   **Constraint:** GitHub renders `README.md` (repo root) for the project landing
-   and cannot be repointed at `index.md`, so `README.md` stays the canonical,
-   full GitHub landing (it already links to the docs site). `index.md` and
-   `README.md` therefore diverge by purpose — docs-site router vs GitHub face —
-   and the long supported-wallet detail stays authoritative in `README.md` /
-   the Wallet Types pages rather than being duplicated in `index.md`.
+3. **Single-source the home page.** GitHub renders `README.md` (repo root) for the
+   project landing and cannot be repointed at `index.md`. To avoid maintaining the
+   same content twice, `README.md` is now the single source and `docs/index.md`
+   simply mirrors it via `{% include-markdown "../README.md" %}` (the plugin
+   rewrites README's `docs/…` relative links to resolve on the site by default).
+   Edit `README.md`, never `docs/index.md`. Root-relative README links (e.g.
+   `SKILL.md`) must be absolute GitHub URLs so they resolve from the mirrored
+   docs home too.
 4. **Add the missing wallet pages:** Bitcoin Core, Electrum (wallet-file
    password), btc.com/blocktrail, Bither, mSIGNA, MultiBit HD, bitcoinj/Hive.
 5. **Trim `Usage_Examples/basic_password_recoveries.md`** to concept-level types
