@@ -156,7 +156,7 @@ As you can see, the Windows command prompt was incapable of rendering some of th
      * Bitcoin Core - `%appdata%\Bitcoin` (it's named `wallet.dat`)
      * Bitcoin Wallet for Android/BlackBerry, lost spending PINs - Please see the [Bitcoin Wallet for Android/BlackBerry Spending PINs](#bitcoin-wallet-for-androidblackberry-spending-pins) section below.
      * Bither - `%appdata%\Bither` (it's named `address.db`)
-     * Blockchain.com - it's usually named `wallet.aes.json`; if you don't have a backup of your wallet file, you can download one by running the `download-blockchain-wallet.py` tool in the `extract-scripts` directory if you know your wallet ID (and 2FA if enabled)
+     * Blockchain.com - it's usually named `wallet.aes.json`; if you don't have a backup of your wallet file, see the [Blockchain.com wallet page](Wallet_Types/Blockchain.com.md#getting-your-wallet-file) for how to download it from your browser (using your wallet ID and 2FA if enabled)
      * Coinomi - Please see the [Finding Coinomi Wallet Files](#finding-coinomi-wallet-files) section below. 
      * Electrum - `%appdata%\Electrum\wallets`
      * imToken - Please see the [Finding imToken Wallet Files](#finding-imtoken-wallet-files) section below.

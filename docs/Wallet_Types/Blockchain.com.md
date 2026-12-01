@@ -12,21 +12,9 @@ versions are supported (v0.0 through v4.x, including the Android exports).
 
 ## Getting your wallet file ##
 
-You need a copy of your `wallet.aes.json`. There are two ways to obtain it.
-
-### Option A — the download tool (if you know your Wallet ID) ###
-
-Run the bundled helper in the `extract-scripts` directory and enter your Wallet ID
-(and approve the email/2FA login when prompted); it saves your `wallet.aes.json`:
-
-```
-python3 extract-scripts/download-blockchain-wallet.py
-```
-
-### Option B — from your browser (Developer Tools) ###
-
-Attempt to log in to your wallet (even with the *wrong* password) and save the
-wallet payload that the page downloads:
+You need a copy of your `wallet.aes.json`. Obtain it from your browser using the
+**Developer Tools**: attempt to log in to your wallet (even with the *wrong*
+password) and save the wallet payload that the page downloads.
 
 1. Open your browser's **Developer Tools** and select the **Network** tab.
 2. Go to the blockchain.com wallet login page, enter your **Wallet ID** and any
@@ -35,8 +23,17 @@ wallet payload that the page downloads:
    applicable), then click **Log In** — it will say "Wrong Password", which is
    normal.
 4. Select the **wallet** item in the Network list, open the **Response** tab, and
-   find the **payload** (the response containing the wallet data).
-5. Right-click the wallet item, copy it, and paste it into a text file.
+   find the **payload** (the response containing the wallet data). It may be
+   presented one of two ways:
+
+![Download Blockchain Wallet](../Images/download_blockchain_com_wallet.png)
+
+Or:
+
+![Download Blockchain Wallet (alternate)](../Images/download_blockchain_com_wallet_alt.png)
+
+5. Right-click the wallet item, copy it, and paste the **payload** into a text
+   file — that file is what you pass to `--wallet`.
 
 ----------
 
