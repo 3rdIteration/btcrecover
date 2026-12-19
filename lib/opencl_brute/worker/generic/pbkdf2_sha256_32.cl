@@ -547,68 +547,177 @@ static void hmac(__global const word *K, const word K_len_bytes,
     hmac(pwd, pwdLen_bytes, salt, saltLen_bytes, output)
 
 
-static void F(__global const word *pwd, const word pwdLen_bytes,
-    word *salt, const word saltLen_bytes,
-    const unsigned int iters, unsigned int callI,
-    __global word *output)
+// Fold one 64-byte block (stored little-endian, i.e. raw message bytes)
+// into the native-word hash state.
+static void sha256_compress_block(unsigned int *state, const unsigned int *block_le)
 {
-    // ASSUMPTION: salt array has wordSize bytes more room
-    // Note salt is not const, so we can efficiently tweak the end of it
+    unsigned int W[16];
+    for (int j = 0; j < 16; j++)
+        W[j] = SWAP(block_le[j]);
+    sha256_process2(W, state);
+}
 
-    // Add the integer to the end of the salt
-    // NOTE! Always adding callI as just a u32
-    //word overhang = saltLen_bytes % wordSize;
-    word overhang=((saltLen_bytes)-((saltLen_bytes)/(wordSize)*(wordSize)));
-    overhang *= 8; // convert to bits
-    word saltLastI = saltLen_bytes / wordSize;
+static void sha256_init_state(unsigned int *state)
+{
+    state[0] = 0x6a09e667;
+    state[1] = 0xbb67ae85;
+    state[2] = 0x3c6ef372;
+    state[3] = 0xa54ff53a;
+    state[4] = 0x510e527f;
+    state[5] = 0x9b05688c;
+    state[6] = 0x1f83d9ab;
+    state[7] = 0x5be0cd19;
+}
 
-    // ! Crucial line: BE, moved as if it's a u32 but still within the word
-    word be_callI = SWAP((word)callI) >> (8*(wordSize-4));
-    if (overhang>0)
+// Build the inner/outer SHA-256 key states for password K exactly once per
+// work item: K' = K zero-padded to a block (or SHA-256(K) when K is longer
+// than a block), state_in = IV compressed with (K' ^ ipad), state_out = IV
+// compressed with (K' ^ opad).
+static void build_key_states(__global const word *K, const word K_len_bytes,
+                             unsigned int *state_in, unsigned int *state_out)
+{
+    unsigned int kbuf[16];
+    for (int j = 0; j < 16; j++)
+        kbuf[j] = 0;
+    if (K_len_bytes <= 64)
     {
-        // Clear the previous block's counter before writing this one, or
-        // blocks 2+ hash with (1|2|...) instead of the right counter.
-        word saltMask = ((word)1 << overhang) - 1;
-        salt[saltLastI] = (salt[saltLastI] & saltMask) | (be_callI << overhang);
-        salt[saltLastI+1] = be_callI >> ((8*wordSize)-overhang);
+        const int kWords = ceilDiv((unsigned int)K_len_bytes, 4u);
+        for (int j = 0; j < kWords; j++)
+            kbuf[j] = K[j];
     }
     else
     {
-        salt[saltLastI]=be_callI;
+        // Long key: hash it (byte-ordered storage, same as the buffers)
+        unsigned int khash[8];
+        hash_glbl_to_priv(K, K_len_bytes, khash);
+        for (int j = 0; j < 8; j++)
+            kbuf[j] = khash[j];
     }
 
-    // Make initial call, copy into output
-    // This copy is avoidable, but only with __global / __private macro stuff
-    word u[8] = {0};
-    // +4 is correct even for 64 bit
-    PRF(pwd, pwdLen_bytes, salt, saltLen_bytes + 4, u);
-    output[0] = u[0];
-    output[1] = u[1];
-    output[2] = u[2];
-    output[3] = u[3];
-    output[4] = u[4];
-    output[5] = u[5];
-    output[6] = u[6];
-    output[7] = u[7];
+    unsigned int blk[16];
+    sha256_init_state(state_in);
+    for (int j = 0; j < 16; j++)
+        blk[j] = kbuf[j] ^ 0x36363636u;
+    sha256_compress_block(state_in, blk);
+    sha256_init_state(state_out);
+    for (int j = 0; j < 16; j++)
+        blk[j] = kbuf[j] ^ 0x5c5c5c5cu;
+    sha256_compress_block(state_out, blk);
+}
 
-    // Perform all the iterations, reading salt from- AND writing to- u.
-    for (unsigned int j = 1; j < iters; j++){
-        PRF(pwd, pwdLen_bytes, u, 32, u);
-        output[0]^=u[0];
-        output[1]^=u[1];
-        output[2]^=u[2];
-        output[3]^=u[3];
-        output[4]^=u[4];
-        output[5]^=u[5];
-        output[6]^=u[6];
-        output[7]^=u[7];
+// MD-pad a single-block message (len_bytes <= 55, stored in msg[0..15]) and
+// hash it from the given key state; writes the byte-ordered digest to
+// out[0..7]. The MD length field covers the 64-byte HMAC key block plus
+// len_bytes, since the state already contains the compressed key block.
+static void sha256_pad_hash_1blk(unsigned int *state, unsigned int *msg,
+                                 const unsigned int len_bytes, unsigned int *out)
+{
+    const unsigned int padWord = len_bytes / 4u;
+    const unsigned int overhang = len_bytes - padWord * 4u;
+    const unsigned int mask = overhang ? ((0x1u << (8 * overhang)) - 1) : 0u;
+    msg[padWord] = (msg[padWord] & mask) | (0x1u << (8 * overhang + 7));
+    for (unsigned int i = padWord + 1; i < 14; i++)
+        msg[i] = 0;
+    msg[15] = SWAP((64u + len_bytes) * 8u);
+    sha256_compress_block(state, msg);
+    for (int j = 0; j < 8; j++)
+        out[j] = SWAP(state[j]);
+}
+
+// Pad a 32-byte byte-ordered digest into a single block: the full hashed
+// message is the 64-byte outer key block plus these 32 bytes, so the MD
+// length field is (64+32)*8 = 768 bits.
+static void pad32_block(const unsigned int *digest, unsigned int *blk)
+{
+    for (int j = 0; j < 8; j++)
+        blk[j] = digest[j];
+    // Words are stored little-endian, so the 0x80 bit at byte 32 is the
+    // plain value 0x80 (same convention as the generic kernel's md_pad).
+    blk[8]  = 0x80u;
+    blk[9]  = 0; blk[10] = 0; blk[11] = 0;
+    blk[12] = 0; blk[13] = 0; blk[14] = 0;
+    blk[15] = SWAP(768u);
+}
+
+// One PBKDF2 output block from pre-computed key states:
+// U1 = HMAC(salt || INT(callI)); U_i = HMAC(U_{i-1}); dk = XOR of all U.
+// The key states are built once per work item by the caller, so each
+// iteration costs the minimum two SHA-256 compressions instead of the
+// generic kernel's four.
+static void F_fast(const unsigned int *state_in, const unsigned int *state_out,
+                   const unsigned int *salt_words, const word saltLen_bytes,
+                   const unsigned int iters, unsigned int callI,
+                   __global word *output)
+{
+    // Copy the salt and append the big-endian block counter in place
+    // (same byte-level trick as the generic F()).
+    unsigned int mbuf[16];
+    const int saltWords = ceilDiv((unsigned int)saltLen_bytes, 4u);
+    for (int j = 0; j < saltWords; j++)
+        mbuf[j] = salt_words[j];
+    {
+        unsigned int overhang = (unsigned int)saltLen_bytes % 4u;
+        overhang *= 8; // convert to bits
+        unsigned int saltLastI = (unsigned int)saltLen_bytes / 4u;
+        unsigned int be_callI = SWAP(callI);
+        if (overhang > 0)
+        {
+            unsigned int saltMask = (1u << overhang) - 1;
+            mbuf[saltLastI] = (mbuf[saltLastI] & saltMask) | (be_callI << overhang);
+            mbuf[saltLastI + 1] = be_callI >> ((8 * 4) - overhang);
+        }
+        else
+        {
+            mbuf[saltLastI] = be_callI;
+        }
     }
+
+    unsigned int U[8], acc[8], blk[16], st[8];
+
+    // U1: inner from state_in (salt + counter is at most 36 bytes, one
+    // block), then outer over the inner digest.
+    for (int j = 0; j < 8; j++)
+        st[j] = state_in[j];
+    sha256_pad_hash_1blk(st, mbuf, (unsigned int)saltLen_bytes + 4u, U);
+
+    pad32_block(U, blk);
+    for (int j = 0; j < 8; j++)
+        st[j] = state_out[j];
+    sha256_compress_block(st, blk);
+    for (int j = 0; j < 8; j++)
+    {
+        U[j] = SWAP(st[j]);
+        acc[j] = U[j];
+    }
+
+    // U_i = PRF(K, U_{i-1}); acc ^= U_i -- two compressions per iteration.
+    for (unsigned int it = 1; it < iters; it++)
+    {
+        pad32_block(U, blk);
+        for (int j = 0; j < 8; j++)
+            st[j] = state_in[j];
+        sha256_compress_block(st, blk);
+        for (int j = 0; j < 8; j++)
+            U[j] = SWAP(st[j]);
+
+        pad32_block(U, blk);
+        for (int j = 0; j < 8; j++)
+            st[j] = state_out[j];
+        sha256_compress_block(st, blk);
+        for (int j = 0; j < 8; j++)
+        {
+            U[j] = SWAP(st[j]);
+            acc[j] ^= U[j];
+        }
+    }
+
+    for (int j = 0; j < 8; j++)
+        output[j] = acc[j];
 }
 
 __kernel void pbkdf2(__global inbuf *inbuffer, __global const saltbuf *saltbuffer, __global outbuf *outbuffer,
     __private unsigned int iters, __private unsigned int dkLen_bytes)
 {
-
     unsigned int idx = get_global_id(0);
     word pwdLen_bytes = inbuffer[idx].length;
     __global const word *pwdBuffer = inbuffer[idx].buffer;
@@ -616,23 +725,20 @@ __kernel void pbkdf2(__global inbuf *inbuffer, __global const saltbuf *saltbuffe
 
     // Copy salt so that we can write our integer into the last 4 bytes
     word saltLen_bytes = saltbuffer[0].length;
-    int saltLen = ceilDiv(saltLen_bytes, wordSize);
-    word personal_salt[8+2] = {0};
+    int saltLen = ceilDiv((unsigned int)saltLen_bytes, 4u);
+    unsigned int personal_salt[8];
+    for (int j = 0; j < saltLen; j++)
+        personal_salt[j] = saltbuffer[0].buffer[j];
 
-    personal_salt[0] = saltbuffer[0].buffer[0];
-    personal_salt[1] = saltbuffer[0].buffer[1];
-    personal_salt[2] = saltbuffer[0].buffer[2];
-    personal_salt[3] = saltbuffer[0].buffer[3];
-    personal_salt[4] = saltbuffer[0].buffer[4];
-    personal_salt[5] = saltbuffer[0].buffer[5];
-    personal_salt[6] = saltbuffer[0].buffer[6];
-    personal_salt[7] = saltbuffer[0].buffer[7];
+    // Build the HMAC key schedule for this work item's password once
+    unsigned int state_in[8], state_out[8];
+    build_key_states(pwdBuffer, pwdLen_bytes, state_in, state_out);
 
     // Determine the number of calls to F that we need to make
-    unsigned int nBlocks = ceilDiv(dkLen_bytes, 32);
+    unsigned int nBlocks = ceilDiv(dkLen_bytes, 32u);
     for (unsigned int j = 1; j <= nBlocks; j++)
     {
-        F(pwdBuffer, pwdLen_bytes, personal_salt, saltbuffer[0].length, iters, j, currOutBuffer);
+        F_fast(state_in, state_out, personal_salt, saltLen_bytes, iters, j, currOutBuffer);
         currOutBuffer += 8;
     }
 }

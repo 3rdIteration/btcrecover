@@ -103,6 +103,17 @@ def can_load_bitstring():
             is_bitstring_loadable = False
     return is_bitstring_loadable
 
+is_protobuf_loadable = None
+def can_load_protobuf():
+    global is_protobuf_loadable
+    if is_protobuf_loadable is None:
+        try:
+            import google.protobuf  # noqa: F401
+            is_protobuf_loadable = True
+        except ImportError:
+            is_protobuf_loadable = False
+    return is_protobuf_loadable
+
 eth2_staking_deposit_available = None
 def can_load_staking_deposit():
     global eth2_staking_deposit_available
@@ -161,6 +172,17 @@ def can_load_bip_utils():
         except Exception:
             is_bip_utils_loadable = False
     return is_bip_utils_loadable
+
+is_py_crypto_hd_wallet_loadable = None
+def can_load_py_crypto_hd_wallet():
+    global is_py_crypto_hd_wallet_loadable
+    if is_py_crypto_hd_wallet_loadable is None:
+        try:
+            import py_crypto_hd_wallet  # noqa: F401
+            is_py_crypto_hd_wallet_loadable = True
+        except Exception:
+            is_py_crypto_hd_wallet_loadable = False
+    return is_py_crypto_hd_wallet_loadable
 
 is_ShamirMnemonic_loadable = None
 def can_load_ShamirMnemonic():
@@ -426,6 +448,44 @@ class TestRecoveryFromMPK(unittest.TestCase):
         self.mpk_tester(btcrseed.WalletBitcoinj,
                         "xpub67tjk7ug7iNivs1f1pmDswDDbk6kRCe4U1AXSiYLbtp6a2GaodSUovt3kNrDJ2q18TBX65aJZ7VqRBpnVJsaVQaBY2SANYw6kgZf4QLCpPu",
                         "laundry foil reform disagree cotton hope loud mix wheel snow real board")
+
+    def test_bitcoinj_root_xpub_chaincode_match(self):
+        # Regression test: bitcoinj wallet files store the root (depth 0)
+        # xpub, so the loaded wallet has an empty derivation path and is
+        # matched on the master chaincode alone.
+        import hmac
+        wallet = btcrseed.WalletBitcoinj(loading=True)
+        wallet._derivation_salts = [b""]
+        mnemonic = "laundry foil reform disagree cotton hope loud mix wheel snow real board".split()
+        seed_bytes = next(iter(wallet._derive_seed(mnemonic)))[0]
+        master = hmac.new(b"Bitcoin seed", seed_bytes, hashlib.sha512).digest()
+        wallet._chaincode = master[32:]
+        wallet._path_indexes = ()  # as load_from_filename sets for a root xpub
+        wallet._path_plan = None
+        self.assertTrue(wallet._verify_seed(master))
+        wallet._chaincode = bytes((b ^ 0xff) for b in master[32:])
+        self.assertFalse(wallet._verify_seed(master))
+
+    @skipUnless(can_load_protobuf, "requires protobuf")
+    def test_bitcoinj_load_from_filename(self):
+        # Regression test: load_from_filename previously imported a
+        # nonexistent wallet_pb2 module (the generated file is bitcoinj_pb2).
+        import tempfile
+        from btcrecover import bitcoinj_pb2
+        chaincode = bytes(range(32))
+        pb = bitcoinj_pb2.Wallet()
+        pb.network_identifier = "org.bitcoin.production"
+        pb.encryption_type = bitcoinj_pb2.Wallet.ENCRYPTED_SCRYPT_AES
+        key = pb.key.add()
+        key.type = bitcoinj_pb2.Key.DETERMINISTIC_KEY
+        key.deterministic_key.chain_code = chaincode  # empty path = root
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "root-xpub.wallet")
+            with open(path, "wb") as f:
+                f.write(pb.SerializeToString())
+            wallet = btcrseed.WalletBitcoinj.load_from_filename(path)
+        self.assertEqual(wallet._chaincode, chaincode)
+        self.assertEqual(wallet._path_indexes, ())
 
     def test_bip39_xpub(self):
         # an xpub at path m/44'/0'/0', as any native segwit BIP39 wallet would export
@@ -1154,6 +1214,61 @@ class TestRecoveryFromAddress(unittest.TestCase):
         )
 
         self.assertEqual(wallet._address_start_index, 42)
+
+    # Fixtures for the py_crypto_hd_wallet-based wallet types. All of them
+    # derive the checked address at account index 0 (chain: change/external),
+    # so one mnemonic is shared across the tests below.
+    PCHD_MNEMONIC = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_solana_addr(self):
+        self.address_tester(btcrseed.WalletSolana, "BLeUXTx9thHGT7VJUtF9vHEmfMDgW1nnKZ9UVer2CoLX",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_avalanche_addr(self):
+        self.address_tester(btcrseed.WalletAvalanche, "X-avax1hdr9wmz4r3la4t6qxfysnfwvzg97f9v6sm8ttl",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_stellar_addr(self):
+        self.address_tester(btcrseed.WalletStellar, "GAFOIIMIXWLSN66RYL32JHCI7AMKWZ3TYYSZTOXSTLPHJWPMZDERMXUO",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_tron_addr(self):
+        self.address_tester(btcrseed.WalletTron, "TUJ2YbSDGtCqzRz7quPQidRCMC98jDAPXc",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_cosmos_addr(self):
+        self.address_tester(btcrseed.WalletCosmos, "cosmos1avgyh77ycn997ja45q5q8ss8y9mr424jq6zn4p",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_tezos_addr(self):
+        self.address_tester(btcrseed.WalletTezos, "tz1NU18MKx17QCrYkJGq9b7wHGbRmN1KVdfd",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_secret_network_old_addr(self):
+        self.address_tester(btcrseed.WalletSecretNetworkOld, "secret1avgyh77ycn997ja45q5q8ss8y9mr424jzlk6ga",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_secret_network_new_addr(self):
+        self.address_tester(btcrseed.WalletSecretNetworkNew, "secret10qeg6y8avpat89qmq67kqca8sc0ke9ekz3kd8h",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_multiversx_addr(self):
+        self.address_tester(btcrseed.WalletMultiversX, "erd1etu7vz4lpledzcga239sgf4c78l5txvx2c92rjvgh8jxapmulnlsv4e3ww",
+                            1, self.PCHD_MNEMONIC)
+
+    @skipUnless(can_load_py_crypto_hd_wallet, "requires py_crypto_hd_wallet")
+    def test_pchd_polkadot_addr(self):
+        self.address_tester(btcrseed.WalletPolkadotSubstrate, "13DyfGHEWo6GF98AxoBbovBHy82rrr4H3LrWaxggtEpgku8o",
+                            1, self.PCHD_MNEMONIC)
 
     def test_walletripple_bip44(self):
         self.address_tester(btcrseed.WalletRipple, "rJGNUmwiYDwXEsLzUFV9njhP3syrDvA6hs", 2,

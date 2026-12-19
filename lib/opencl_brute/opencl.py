@@ -991,7 +991,20 @@ class opencl_algos:
                 prg = self.opencl_ctx.compile(bufStructs, "sha256.cl", "pbkdf2.cl")
         elif rtype == "sha512":
             self.max_out_bytes = bufStructs.specifySHA2(512, 256, saltlen, dklen)
-            prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
+            if dklen <= 64:
+                # State-precomputed HMAC kernel (the password/HMAC key is
+                # fixed for the whole life of a work item): two SHA-512
+                # compressions per PBKDF2 iteration instead of the generic
+                # kernel's four plus per-iteration key rehashing. Only
+                # valid for a single PBKDF2 output block; it exports both
+                # the pbkdf2 and pbkdf2_saltlist entry points.
+                prg = self.opencl_ctx.compile(
+                    bufStructs,
+                    "sha512.cl",
+                    "pbkdf2_sha512_saltlist_fast.cl",
+                )
+            else:
+                prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
         else:
             assert "Error on hash type, unknown !!!"
         return [prg, bufStructs]
@@ -1027,7 +1040,7 @@ class opencl_algos:
             result = [hexRes[:dklen] for hexRes in result]
         return result
 
-    def cl_pbkdf2_saltlist_init(self, type, pwdlen, dklen):
+    def cl_pbkdf2_saltlist_init(self, type, pwdlen, dklen, fast=False):
         bufStructs = buffer_structs()
         if type == "md5":
             self.max_out_bytes = bufStructs.specifyMD5(
@@ -1064,10 +1077,77 @@ class opencl_algos:
                 dklen=dklen,
                 max_password_bytes=pwdlen,
             )
-            prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
+            if fast and dklen <= 64:
+                # State-precomputed HMAC kernel (the password/HMAC key is
+                # fixed across the whole saltlist): two SHA-512 compressions
+                # per PBKDF2 iteration instead of the generic kernel's four
+                # plus per-iteration key rehashing. Only valid for a single
+                # PBKDF2 output block, and it exports the entry point
+                # pbkdf2_saltlist (not pbkdf2), so it must only be used with
+                # the cl_pbkdf2_saltlist wrapper; callers that pair this
+                # init with cl_pbkdf2 must leave fast=False.
+                prg = self.opencl_ctx.compile(
+                    bufStructs,
+                    "sha512.cl",
+                    "pbkdf2_sha512_saltlist_fast.cl",
+                )
+            else:
+                prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
         else:
             assert "Error on hash type, unknown !!!"
         return [prg, bufStructs]
+
+    # ===========================================================================================
+    #
+    # SLIP-39 passphrase recovery (see slip39.cl). One work item per candidate
+    # passphrase; the (passphrase-independent) encrypted master secret is
+    # passed through the fixed salt buffer as customization||EMS. The kernel
+    # returns a single flag word per candidate, set when the recovered master
+    # secret's checksum validates.
+
+    def cl_slip39_init(self, pwdlen, saltlen):
+        bufStructs = buffer_structs()
+        self.max_out_bytes = bufStructs.specifySHA2(
+            hashDigestSize_bits=256,
+            max_in_bytes=pwdlen,
+            max_salt_bytes=saltlen,
+            dklen=4,
+            max_password_bytes=32,
+        )
+        prg = self.opencl_ctx.compile(bufStructs, "sha256.cl", "slip39.cl")
+        return [prg, bufStructs]
+
+    def cl_slip39(self, ctx, passwords, salt, iters, half_len):
+        """Returns the indexes of passwords whose SLIP-39 decryption
+        produces a checksum-valid master secret (expected: ~1 in 65536)."""
+        prg = ctx[0]
+        bufStructs = ctx[1]
+
+        slip39_kernel = getattr(prg, "_slip39_kernel", None)
+        if slip39_kernel is None:
+            slip39_kernel = cl.Kernel(prg, "slip39_decrypt")
+            setattr(prg, "_slip39_kernel", slip39_kernel)
+
+        def func(s, pwdim, pass_g, salt_g, result_g):
+            slip39_kernel(
+                s.queue,
+                pwdim,
+                None,
+                pass_g,
+                salt_g,
+                result_g,
+                (iters).to_bytes(4, "little"),
+                (half_len).to_bytes(4, "little"),
+            )  # ! iters, half_len are always ints
+
+        hits = []
+        offset = 0
+        for chunk in self.opencl_ctx.run(bufStructs, func, iter(passwords), salt):
+            for i, res in enumerate(chunk):
+                if res[:4] == b"\x01\x00\x00\x00":
+                    hits.append(offset + i)
+            offset += len(chunk)
+        return hits
 
     # ===========================================================================================
 

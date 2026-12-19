@@ -7,8 +7,9 @@ BTCRecover includes support for using one or more graphics cards or dedicated ac
 ### Automatic Backend Selection (default)
 
 Which accelerator is fastest depends on both the wallet type and the hardware: CUDA wins
-by a wide margin for BIP38, OpenCL is a large win for BIP39 and Electrum seeds, and for
-some wallets the CPU is simply quicker than the GPU. Rather than requiring you to know
+by a wide margin for BIP38, OpenCL is a large win for BIP39 and Electrum seeds and for
+BIP39/SLIP39 passphrase recovery and for PBKDF2-based Ethereum keystores (UTC files),
+and for some wallets the CPU is simply quicker than the GPU. Rather than requiring you to know
 this in advance, BTCRecover defaults to `--backend auto`: it detects which backends your
 wallet type and machine actually support, benchmarks each of them for a fraction of a
 second, prints the rates, and then selects a backend. CPU throughput is estimated
@@ -31,6 +32,16 @@ The separate pre-start benchmark used for ETA estimates still runs unless skippe
 Warpwallet (including Memwallet) stays on the CPU in auto mode. Its OpenCL path still
 runs the expensive sCrypt work serially on the CPU, so probing a GPU-sized batch would
 add a long startup delay. Explicit `--enable-opencl` remains available for these wallets.
+
+Ethereum keystores that use the sCrypt KDF are accelerated through the CUDA backend
+(the same one built for BIP38): the CUDA kernel handles the keystore's parameters
+(r=8, p=1, N=2^17/2^18) directly and reaches ~70 passwords/s on an RTX 5090. Whether
+CUDA actually beats the CPU depends on the machine — a 32-core CPU is quicker, a
+GPU in a small-core laptop usually wins — so auto mode benchmarks both and picks the
+winner. The OpenCL sCrypt kernel is not offered for keystores: it runs one work item
+per password (128-256 MiB of VRAM each) and measures no faster than the CPU; passing
+`--enable-opencl` with an sCrypt keystore simply prints a notice and runs on the CPU.
+Keystores using the PBKDF2 KDF are OpenCL-accelerated (typically a 10-100x speedup).
 
 To force a particular backend, use `--backend cpu|opencl|cuda`; the older `--enable-opencl`,
 `--enable-cuda` and `--enable-gpu` flags still work and also override auto-selection.
@@ -72,8 +83,10 @@ Notes:
 
 * Requires an NVIDIA GPU and a recent driver. If CuPy or a CUDA device is not present,
   `--enable-cuda` reports an error; use OpenCL (`--enable-opencl`) or plain CPU instead.
-* CUDA acceleration currently applies to **BIP38** only. It runs single-process (the GPU
-  is the parallelism), so it ignores `--threads`.
+* CUDA acceleration currently applies to **BIP38**, **scrypt-based Ethereum
+  keystores**, and the **scrypt-based bitcoinj family** (bitcoinj, Coinomi,
+  MultiBit HD, Android spending-PIN backups) and **Bither**. It runs
+  single-process (the GPU is the parallelism), so it ignores `--threads`.
 * The default batch size is based on available GPU memory; override it with
   `--cuda-batch`. Batches that exceed the available capacity run in waves, reusing
   GPU buffers between batches. Increasing the batch size is not always faster.
@@ -143,6 +156,66 @@ For the sake of comparison, the CPU vs GPU performance for an i7-8750 vs an NVid
 
 _This drastic performance difference is mostly due to different parts of the process being CPU bound to varying degrees, particularly for BIP39 and Electrum seed recovery. As such shifting more processing in to the OpenCL and creating a more efficient seed generator will be future areas of work._
 
+Measured on an NVidia RTX 5090 + AMD Ryzen 9 9950X with current BTCRecover (December 2026),
+after the PBKDF2 kernel and OpenCL batch-size work:
+
+| Recovery Type         | CPU Performance (kp/s) | GPU Performance (kp/s) | GPU speed boost vs CPU |
+|---|---|---|---|
+| Blockchain.com v2     | 2.4    | 142    | 60x  |
+| Blockchain.com v3     | 4.7    | 330    | 71x  |
+| Blockchain.com v5     | 0.19   | 0.03 † | ~CPU † |
+| Electrum 2.8+ Password| 30.8   | 415    | 13x  |
+| Dogechain.info        | 8.8    | 1,085  | 124x |
+| MetaMask (desktop)    | 4.5    | 433    | 97x  |
+| MetaMask (mobile)     | 5.6    | 380    | 68x  |
+| Bitcoin Core (Brute)  | 0.41   | 4.2    | 10x  |
+| MultiBit Classic      | 1,492  | 1,939  | 1.3x |
+| HodlHodl seed         | 0.15   | 0.04 † | ~CPU † |
+| BIP39 Passphrase      | 16.7   | 440    | 26x  |
+| SLIP39 Passphrase     | 2.3    | 51.5   | 22x  |
+| BIP39 12-Word Seed    | —      | 1,154  | —    |
+| Cardano Seed          | 30.2   | 78.4   | 2.6x |
+| Eth Keystore (PBKDF2) | 0.0035 | 0.259  | 74x  |
+| Eth Keystore (scrypt) | 0.097  | 0.071 † | ~CPU † |
+| bitcoinj family / Bither (scrypt) | 0.80 | 4.3 | 5.4x |
+
+The last three rows use the CUDA backend for scrypt (the OpenCL sCrypt kernel
+runs one work item per password and is not offered). Eth keystore scrypt is
+machine-dependent — a 32-thread CPU edges the GPU here, while a big GPU in a
+small-core laptop usually wins — so auto mode benchmarks both; bitcoinj-family
+scrypt (N=2^14) is fast enough on GPU to win even against 32 cores.
+
+The Cardano seed numbers are candidate mnemonics per second (the BIP39
+checksum filters out ~15/16 of them before any key derivation happens).
+Cardano derivation (BIP32-Ed25519) now runs its Ed25519 point arithmetic
+through libsodium (via PyNaCl) when installed instead of the bundled pure
+Python ecpy library — ~70x faster per scalar multiply — which sped up the
+CPU-only path 3.5x (8.7 → 30.2 kp/s) and the OpenCL path 174x (0.45 →
+78.4 kp/s, where the slow pure-Python derivation had been stalling the
+GPU pipeline). BTCRecover falls back to ecpy automatically when PyNaCl
+is not installed.
+
+† For the very high-iteration wallets (Blockchain v5: 300k PBKDF2 iterations,
+HodlHodl: 310k), `--performance` only counts fully completed GPU batches, and
+one batch of these takes seconds, so the reported rate badly undercounts the
+real throughput (a direct kernel benchmark measures ~6x the CPU rate for
+HodlHodl). The CPU is genuinely competitive for these anyway.
+
+The BIP39/SLIP39 PBKDF2 kernels now pre-compute the HMAC ipad/opad key states
+once per candidate (two hash compressions per PBKDF2 iteration — the theoretical
+minimum — instead of the generic kernel's four plus per-iteration key
+rehashing), and the OpenCL wrappers batch ~32k candidates per launch instead of
+the 1024 device work-group default, which was the dominant overhead for the
+lower-iteration wallets.
+
+SLIP39 passphrase recovery runs the four Feistel rounds of the SLIP-39 cipher
+(PBKDF2-HMAC-SHA256) entirely on the GPU; the master-secret checksum filters
+candidates on the device so the CPU only sees survivors. Note that the GPU
+path requires standard (non-extendable) share sets whose master secret
+follows the SLIP-39 spec layout (secret + checksum + iteration exponent +
+UUID, as produced by Trezor's slip39 tooling); extendable workspaces and
+non-standard test fixtures fall back to the CPU automatically.
+
 [You can also find performance information for a wide variety of GPUs, particularly multi-gpu situations, in this article here](Example_Multi-GPU_with_vastai.md)
 
 ## PyOpenCL Installation
@@ -194,6 +267,12 @@ If all tests pass, then you can simply add --enable-opencl to the command line a
     python3 -m btcrecover.test.test_seeds -v OpenCL_Tests
 
 If all tests pass, then you can simply add --enable-opencl to the command line argument. The default for OpenCL platform selection and work group size should give a good result.
+
+**SLIP39 Passphrase Recovery**
+
+    python3 -m pytest btcrecover/test/test_slip39_opencl.py
+
+SLIP39 passphrase recovery is GPU accelerated via a dedicated kernel; just add --enable-opencl as usual. See the performance notes above for the share-set requirements (non-extendable, spec-layout master secret).
 
 ### Performance Tuning: Background
 The key thing to understand when it comes ot OpenCL performance tuning is that there is a fundamental difference between the way that a CPU processes instructions and a GPU.

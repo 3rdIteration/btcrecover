@@ -116,7 +116,7 @@ public-key derivation (see [secp256k1 Backends](#secp256k1-backends-coincurve-wa
 Two practical consequences:
 
  * Install the **base** `requirements.txt` only (or install `wallycore` and
-   `protobuf`/`pycryptodome` individually). Avoid `requirements-full.txt` on
+   `pycryptodome` individually). Avoid `requirements-full.txt` on
    Termux: its `bip-utils` package hard-requires `coincurve`, which cannot be
    installed on aarch64, so the full requirements will fail to install there.
  * Expect recoveries on a phone to be slow; this is a CPU/backend limitation,
@@ -174,7 +174,7 @@ You will first want to install the basic packages required for BTCRecover with t
 
 `pip3 install -r requirements.txt`
 
-This will give you the functionality needed recovery of Bitcoin/Ethereum wallets (And clones of these chains)
+This will give you the functionality needed for recovery of Bitcoin and Ethereum wallets (and clones of these chains) from BIP39/SLIP39 seeds and mnemonics. Support for wallet *files* and other coins needs additional packages; see [Packages for Extended Wallet Support](#packages-for-extended-wallet-support) and the [Wallet Python Package Requirements](#wallet-python-package-requirements) list below.
 
 If when run this command, you get an error message similar to **error: externally-managed-environment** then you need to add an additional argument `--break-system-packages` to the above command. (So the command will be `pip3 install -r requirements.txt --break-system-packages`) 
 
@@ -208,7 +208,7 @@ around 100× slower for public-key derivation. You can force a backend with the
 `slip10`, `stellar_sdk`) hard-require `coincurve`, which cannot be installed on
 3.14. So `pip install -r requirements-full.txt` will fail on Python 3.14. The
 base `requirements.txt` does not have this problem (it only needs `wallycore`
-plus `protobuf`/`pycryptodome`), so install that and add the coincurve-dependent
+plus `pycryptodome`), so install that and add the coincurve-dependent
 HD-wallet extras only once a coincurve wheel exists for 3.14.
 
 ### Packages for Extended Wallet Support
@@ -241,7 +241,7 @@ This command will take a few minutes to run and should complete without errors, 
 
 **If you want to install all requirements for all wallet types, you can simply use the command `pip3 install -r requirements-full.txt`**
 
-Locate your wallet type in the list below, and follow the instructions for only the sections listed next to your wallet. Wallet types not listed below (for example Metamask, Ethereum keystores, Coinomi, imToken, BitGo and HodlHodl) just need [PyCryptoDome](#pycryptodome) — or simply install everything with `requirements-full.txt` as noted above.
+Locate your wallet type in the list below, and follow the instructions for only the sections listed next to your wallet. Wallet types not listed below (for example Metamask and HodlHodl) just need [PyCryptoDome](#pycryptodome) — or simply install everything with `requirements-full.txt` as noted above.
 
  * Bitcoin Core - optional: [PyCryptoDome](#pycryptodome)
  * MultiBit Classic - recommended: [PyCryptoDome](#pycryptodome)
@@ -250,6 +250,14 @@ Locate your wallet type in the list below, and follow the instructions for only 
  * Electrum 2.8+ fully encrypted wallets - [coincurve](Seedrecover_Quick_Start_Guide.md#installation), optional: [PyCryptoDome](#pycryptodome)
  * BIP-39 Bitcoin passphrases (e.g. TREZOR) - [coincurve](Seedrecover_Quick_Start_Guide.md#installation)
  * BIP-39 Ethereum passphrases (e.g. TREZOR) - [PyCryptoDome](#pycryptodome) [coincurve](Seedrecover_Quick_Start_Guide.md#installation)
+ * Bitcoinj & Coinomi seed recovery (seedrecover.py) - [Google protobuf](https://pypi.org/project/protobuf/)
+ * Block.io - [ecdsa](https://pypi.org/project/ecdsa/)
+ * BitGo - [sjcl](https://pypi.org/project/sjcl/)
+ * Cardano (Shelley) BIP39 Wallets - works out of the box via the bundled pure-Python ed25519 library; [pynacl](https://pypi.org/project/PyNaCl/) recommended (roughly 70x faster derivation)
+ * Yoroi (Cardano) wallet files - [requirements-full.txt](#packages-for-extended-wallet-support) (bundled EMIP-3 support)
+ * Hedera BIP39 Wallets: [bip_utils](https://pypi.org/project/bip-utils/)
+ * Stellar (XLM) BIP39 Wallets: [slip10](https://pypi.org/project/slip10/) and [stellar_sdk](https://pypi.org/project/stellar-sdk/)
+ * Ripple, Stacks and Zilliqa BIP39 Wallets - base [requirements.txt](#essential-requirements) only
  * Hive for OS X - [Google protobuf](https://pypi.org/project/protobuf/), optional: [PyCryptoDome](#pycryptodome)
  * mSIGNA (CoinVault) - recommended: [PyCryptoDome](#pycryptodome)
  * Blockchain.info - recommended: [PyCryptoDome](#pycryptodome)

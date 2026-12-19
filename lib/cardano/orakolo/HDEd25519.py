@@ -1,7 +1,9 @@
 # From From https://github.com/LedgerHQ/orakolo
 # Drop-in compatible with HDEd25519.original.py just with all the trace info removed. (Gives marginal speed boost)
+# Point arithmetic goes through lib.cardano.ed25519_backend (libsodium when
+# available, ecpy otherwise) instead of pure-python ecpy directly.
 
-from lib.ecpy.curves import Curve,Point
+import lib.cardano.ed25519_backend as ed25519
 
 import hmac
 import hashlib
@@ -143,10 +145,7 @@ class BIP32Ed25519:
 
         # root public key
         #A = _crypto_scalarmult_curve25519_base(bytes(kL))
-        cv25519 = Curve.get_curve("Ed25519")
-        k_scalar = int.from_bytes(bytes(kL), 'little')
-        P = k_scalar*cv25519.generator
-        A =  cv25519.encode_point(P)
+        A = ed25519.scalarmult_base(bytes(kL))
 
         # trace("root key: ")
         # trace("kL %s"%binascii.hexlify(kL))
@@ -156,13 +155,16 @@ class BIP32Ed25519:
         # LEAVE("root_key_slip10")
         return ((kL, kR), A, c)
 
-    def private_child_key(self, node, i):
+    def private_child_key(self, node, i, compute_A=True):
         """
         INPUT:
           (kL,kR): 64 bytes private eddsa key
           A      : 32 bytes public key (y coordinatte only), optionnal as A = kR.G (y coordinatte only)
           c      : 32 bytes chain code
           i      : child index to compute (hardened if >= 0x80000000)
+          compute_A: set False to skip the public key computation for
+                     intermediate steps whose parent A is never used
+                     (hardened steps only read kL/kR/c); A_i is then None
 
         OUTPUT:
           (kL_i,kR_i): 64 bytes ith-child private eddsa key
@@ -258,12 +260,10 @@ class BIP32Ed25519:
 
         #compue Ai
         #A =_crypto_scalarmult_curve25519_base(kL)
-        cv25519 = Curve.get_curve("Ed25519")
-        k_scalar = int.from_bytes(kL, 'little')
-        # trace("scalar                    : %x"%k_scalar)
-        P = k_scalar*cv25519.generator
-        # trace("Not encoded pubkey       : %s"%str(P))
-        A =  cv25519.encode_point(P)
+        if compute_A:
+            A = ed25519.scalarmult_base(kL)
+        else:
+            A = None
         # trace("private_child_key/A       : %s"%binascii.hexlify(A))
 
         # LEAVE("private_child_key")
@@ -354,14 +354,7 @@ class BIP32Ed25519:
 
         #compue Ai
         #A = AP + _crypto_scalarmult_curve25519_base(ZLint_x_8)
-        cv25519 = Curve.get_curve("Ed25519")
-        P = ZLint_x_8*cv25519.generator
-        # trace("not encoded 8*ZL*G       : %s"%str(P))
-        Q = cv25519.decode_point(AP)
-        # trace("decoded AP               : %s"%str(Q))
-        PQ = P+Q
-        # trace("not encoded AP+8*ZL*G    : %s"%str(PQ))
-        A = cv25519.encode_point(PQ)
+        A = ed25519.point_add(AP, ed25519.scalarmult_base(ZLint_x_8.to_bytes(32, 'little')))
         # trace("public_child_key/A       : %s"%binascii.hexlify(A))
 
         # LEAVE("public_child_key")
@@ -437,7 +430,7 @@ class BIP32Ed25519:
               # trace("Node %d"%i)
               # trace("   AP:%s" % binascii.hexlify(AP))
               # trace("   cP:%s" % binascii.hexlify(cP))
-        LEAVE("derive_seed")
+        # LEAVE("derive_seed")
 
         return node
 

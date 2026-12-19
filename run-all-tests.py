@@ -76,10 +76,10 @@ if __name__ == "__main__":
 
     is_coincurve_loadable = test_passwords.can_load_coincurve()
     if is_coincurve_loadable:
-        from btcrecover.test     import test_api, test_seed_hmac, test_seeds, test_walletfinder
+        from btcrecover.test     import test_api, test_seed_hmac, test_seeds, test_walletfinder, test_cli_usage
         from btcrecover.btcrseed import full_version
     else:
-        from btcrecover.test     import test_walletfinder
+        from btcrecover.test     import test_walletfinder, test_cli_usage
         from btcrecover.btcrpass import full_version
 
     # Add two new arguments to those already provided by main()
@@ -270,6 +270,10 @@ if __name__ == "__main__":
 
     print("\n** Testing walletfinder **")
     results = main(test_walletfinder, exit=False, buffer= not args.no_buffer).result
+    accumulate_results(results)
+
+    print("\n** Testing end-to-end command-line usage **")
+    results = main(test_cli_usage, exit=False, buffer= not args.no_buffer).result
     accumulate_results(results)
 
     print("\n\n*** Full Results ***")

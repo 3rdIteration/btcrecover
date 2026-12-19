@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from btcrecover import aes_backends, crypto_backends
-from btcrecover.btcrpass import wallets
+from btcrecover.btcrpass import bip38, wallets
 from lib.cashaddress import base58
 from lib.pyaes import AESModeOfOperationECB
 
@@ -32,7 +32,7 @@ class TestBIP38Backends(unittest.TestCase):
     def _address_hash(self, secret, compressed):
         pubkey = self.reference_pubkey(secret, compressed=compressed)
         address = base58.b58encode_check(
-            b"\x00" + wallets.hash160(pubkey)
+            b"\x00" + bip38.hash160(pubkey)
         )
         return _double_sha256(address.encode("ascii"))[:4]
 
@@ -61,7 +61,7 @@ class TestBIP38Backends(unittest.TestCase):
                     pubkey = (crypto_backends.privkey_to_pubkey if native
                               else self.reference_pubkey)
                     with mock.patch.object(
-                        wallets, "privkey_to_pubkey", pubkey
+                        bip38, "privkey_to_pubkey", pubkey
                     ), mock.patch.object(
                         aes_backends, "_HAS_CRYPTO",
                         native and aes_backends._HAS_CRYPTO,
@@ -106,7 +106,7 @@ class TestBIP38Backends(unittest.TestCase):
                         pubkey = (crypto_backends.privkey_to_pubkey if native
                                   else self.reference_pubkey)
                         with mock.patch.object(
-                            wallets, "privkey_to_pubkey", pubkey
+                            bip38, "privkey_to_pubkey", pubkey
                         ), mock.patch.object(
                             aes_backends, "_HAS_CRYPTO",
                             native and aes_backends._HAS_CRYPTO,

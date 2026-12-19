@@ -463,6 +463,10 @@ def load_wallet(wallet_filename):
             return WalletMetamask.load_from_filename(wallet_filename)
         except Exception:
             raise ValueError("not a recognized wallet (directory load failed)")
+    except FileNotFoundError:
+        error_exit("the wallet file '" + str(wallet_filename) + "' could not be found")
+    except NotADirectoryError:
+        error_exit("the wallet file path '" + str(wallet_filename) + "' is not valid")
 
     # If the wallet type couldn't be definitively determined, try each
     # questionable type (which must raise ValueError on a load failure)
@@ -763,13 +767,38 @@ def syntax_check_range(m):
 
 # Loads the savestate from the more recent save slot in an autosave_file (into a global)
 SAVESLOT_SIZE = 4096
+
+
+class SavestateVersionError(Exception):
+    """The autosave file references a Python object (e.g. a wallet class)
+    that no longer exists at the module path it was saved from, i.e. the
+    file was written by an incompatible version of BTCRecover."""
+
+
+class _SavestateUnpickler(pickle.Unpickler):
+    # When a class stored in the autosave file has been moved or renamed
+    # (e.g. wallet classes relocated between modules in a newer version),
+    # raise a clear SavestateVersionError instead of a raw AttributeError
+    # or ModuleNotFoundError traceback.
+    def find_class(self, module, name):
+        try:
+            return super().find_class(module, name)
+        except (ModuleNotFoundError, ImportError, AttributeError) as e:
+            raise SavestateVersionError(
+                "autosave file references '" + module + "." + name +
+                "' which is not available in this version of BTCRecover") from e
+
+
 def load_savestate(autosave_file):
     global savestate, autosave_nextslot
-    savestate0 = savestate1 = first_error = None
+    savestate0 = savestate1 = first_error = version_error = None
     # Try to load both save slots, ignoring pickle errors at first
     autosave_file.seek(0)
     try:
-        savestate0 = pickle.load(autosave_file)
+        savestate0 = _SavestateUnpickler(autosave_file).load()
+    except SavestateVersionError as e:
+        version_error = version_error or e
+        first_error = e
     except Exception as e:
         first_error = e
     else:  assert autosave_file.tell() <= SAVESLOT_SIZE, "load_savestate: slot 0 data <= "+str(SAVESLOT_SIZE)+" bytes long"
@@ -778,7 +807,9 @@ def load_savestate(autosave_file):
     if autosave_len > SAVESLOT_SIZE:  # if the second save slot is present
         autosave_file.seek(SAVESLOT_SIZE)
         try:
-            savestate1 = pickle.load(autosave_file)
+            savestate1 = _SavestateUnpickler(autosave_file).load()
+        except SavestateVersionError as e:
+            version_error = version_error or e
         except Exception: pass
         else:  assert autosave_file.tell() <= 2*SAVESLOT_SIZE, "load_savestate: slot 1 data <= "+str(SAVESLOT_SIZE)+" bytes long"
     else:
@@ -796,8 +827,18 @@ def load_savestate(autosave_file):
         print("Warning: Data in first autosave slot was corrupted, using second slot", file=sys.stderr)
         use_slot = 1
     else:
+        # Neither slot could be loaded; explain why instead of dumping a raw
+        # pickle traceback on the user.
+        if version_error:
+            error_exit(str(version_error) + "; it was created by an incompatible "
+                       "version of BTCRecover and cannot be resumed. Start a new "
+                       "session (delete the file or choose a different "
+                       "--autosave filename).")
         print("Warning: Data in both primary and backup autosave slots is corrupted", file=sys.stderr)
-        raise first_error
+        error_exit("the autosave file could not be loaded (corrupted, or created "
+                   "by an incompatible version of BTCRecover):", first_error,
+                   "-- start a new session (delete the file or choose a different "
+                   "--autosave filename) to continue.")
     if use_slot == 0:
         savestate = savestate0
         autosave_nextslot =  1
@@ -1071,7 +1112,8 @@ def auto_backend_selection_enabled():
 def available_backends(wallet):
     """The verification backends this wallet implements which are also usable here."""
     backends = ["cpu"]
-    if hasattr(wallet, "_return_verified_password_or_false_cuda"):
+    if (hasattr(wallet, "_return_verified_password_or_false_cuda")
+            and not getattr(wallet, "cuda_cpu_only", False)):
         try:
             from .. import cuda_scrypt
             if cuda_scrypt.is_available():
@@ -1081,9 +1123,12 @@ def available_backends(wallet):
     # Warpwallet's OpenCL path still runs scrypt serially on the CPU. A
     # device-sized warm-up can take minutes without providing a speedup.
     # Keep it available through explicit --enable-opencl, but never probe it.
+    # Eth keystore scrypt wallets set opencl_cpu_only for the same reason
+    # (memory-hard scrypt is no faster on GPU than on a multicore CPU).
     if (module_opencl_available
             and hasattr(wallet, "_return_verified_password_or_false_opencl")
-            and not getattr(wallet, "isWarpwallet", False)):
+            and not getattr(wallet, "isWarpwallet", False)
+            and not getattr(wallet, "opencl_cpu_only", False)):
         try:
             for platform in pyopencl.get_platforms():
                 if platform.get_devices():
@@ -1107,7 +1152,14 @@ def _configure_backend_probe(wallet, backend, args):
     if backend == "cuda":
         wallet.cuda_enabled = True
         from .. import cuda_scrypt
-        wallet.chunksize    = args.cuda_batch if args.cuda_batch else cuda_scrypt.suggest_batch()
+        if args.cuda_batch:
+            wallet.chunksize = args.cuda_batch
+        elif hasattr(wallet, "cuda_suggest_batch"):
+            # Wallet-specific sizing (e.g. Eth keystore scrypt runs a
+            # different N/p than the BIP38 default).
+            wallet.chunksize = wallet.cuda_suggest_batch()
+        else:
+            wallet.chunksize = cuda_scrypt.suggest_batch()
         return wallet._return_verified_password_or_false_cuda, wallet.chunksize
 
     if backend == "opencl":
@@ -1139,7 +1191,10 @@ def _configure_backend_probe(wallet, backend, args):
                 raise ValueError("insufficient GPU memory for OpenCL sCrypt")
             wallet.chunksize = 16  # the tuned default for sCrypt in the --enable-opencl path
         else:
-            wallet.chunksize = wallet.opencl_device_worksize
+            wallet.chunksize = max(
+                wallet.opencl_device_worksize,
+                getattr(wallet, "opencl_default_chunksize", 0),
+            )
         devices = getattr(wallet, "opencl_devices", None)
         device_index = devices[0] if devices else 0
         btcrecover.opencl_helpers.init_opencl_contexts(wallet, openclDevice=device_index)
@@ -2124,19 +2179,28 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
                     WalletElectrum28, WalletMetamask):
                 args.threads = 2
 
-    # CUDA (NVIDIA) acceleration -- currently BIP38 sCrypt only, and far faster than
-    # OpenCL for it. Runs single-process (the GPU is the parallelism), so force one
-    # worker; the main process owns the CUDA context.
+    # CUDA (NVIDIA) acceleration -- BIP38 sCrypt and scrypt-based Ethereum
+    # keystores, and far faster than OpenCL for them. Runs single-process
+    # (the GPU is the parallelism), so force one worker; the main process
+    # owns the CUDA context.
     if args.enable_cuda:
         from btcrecover import cuda_scrypt
-        if type(loaded_wallet) is not WalletBIP38:
-            error_exit("--enable-cuda currently only accelerates BIP38 wallets")
+        if (type(loaded_wallet) is not WalletBIP38
+                and getattr(loaded_wallet, "cuda_cpu_only", True)):
+            error_exit("--enable-cuda currently only accelerates BIP38 wallets, "
+                       "scrypt-based Ethereum keystores, and sCrypt-based "
+                       "bitcoinj/Bither/Coinomi/MultiBit HD wallets")
         if not cuda_scrypt.is_available():
             error_exit("--enable-cuda requires CuPy and a CUDA-capable GPU; install with 'pip install btcrecover[cuda]'")
         loaded_wallet.cuda_enabled = True
-        loaded_wallet.chunksize = args.cuda_batch if args.cuda_batch else cuda_scrypt.suggest_batch()
+        if args.cuda_batch:
+            loaded_wallet.chunksize = args.cuda_batch
+        elif hasattr(loaded_wallet, "cuda_suggest_batch"):
+            loaded_wallet.chunksize = loaded_wallet.cuda_suggest_batch()
+        else:
+            loaded_wallet.chunksize = cuda_scrypt.suggest_batch()
         args.threads = 1
-        print("CUDA: BIP38 sCrypt acceleration enabled (batch size {})".format(loaded_wallet.chunksize))
+        print("CUDA: sCrypt acceleration enabled (batch size {})".format(loaded_wallet.chunksize))
 
     # Parse and syntax check all of the GPU related options
     if args.enable_opencl:
@@ -2248,7 +2312,10 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
                     print("OpenCL: Sufficient GPU VRAM for sCrypt... Ok to run!")
                     loaded_wallet.chunksize = 16
             else:
-                loaded_wallet.chunksize = loaded_wallet.opencl_device_worksize
+                loaded_wallet.chunksize = max(
+                    loaded_wallet.opencl_device_worksize,
+                    getattr(loaded_wallet, "opencl_default_chunksize", 0),
+                )
 
 
         print("OpenCL: Using Work Group Size: ", loaded_wallet.chunksize)
@@ -2299,7 +2366,17 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
                             total_vram_bytes * OPENCL_UNIFIED_MEMORY_BUDGET_FRACTION
                         )
 
-                    threads_by_vram = memory_budget_bytes // BIP39_OPENCL_MEMORY_PER_THREAD_BYTES
+                    # Wallets whose kernels need far less than 2 GB per worker
+                    # (e.g. the saltlist PBKDF2 path) can lower this so the
+                    # worker count scales with the CPU core count on large
+                    # GPUs; the CPU-side verification is what needs the
+                    # parallelism, not the kernel's VRAM footprint.
+                    per_thread_bytes = getattr(
+                        loaded_wallet,
+                        "opencl_memory_per_thread_bytes",
+                        BIP39_OPENCL_MEMORY_PER_THREAD_BYTES,
+                    )
+                    threads_by_vram = memory_budget_bytes // per_thread_bytes
                     if threads_by_vram == 0:
                         threads_by_vram = 1
                     recommended_threads = min(logical_cpu_cores, threads_by_vram)
@@ -2308,9 +2385,7 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
 
                     if recommended_threads < args.threads:
                         budget_gb = memory_budget_bytes / (1024 ** 3)
-                        per_thread_gb = (
-                            BIP39_OPENCL_MEMORY_PER_THREAD_BYTES / (1024 ** 3)
-                        )
+                        per_thread_gb = per_thread_bytes / (1024 ** 3)
                         memory_kind = "unified" if is_unified_memory else "GPU"
                         print(
                             "OpenCL: Defaulting to {} worker {} based on {:.2f} GB of usable {} memory (~{:.1f} GB per thread)".format(
@@ -5036,8 +5111,10 @@ def main():
     return (password_found, searchfailedtext if password_found is False else None)
 
 
-# The wallet classes live in wallets.py; importing them here -- after every core
-# definition they depend on -- binds their names into this module's namespace
-# (preserving the historical public surface, e.g. btcrpass.WalletBitcoinCore)
-# and runs their @register_wallet_class decorators, populating wallet_types.
+# The wallet classes live in the per-family modules re-exported by wallets.py;
+# importing them here -- after every core definition they depend on -- binds
+# their names into this module's namespace (preserving the historical public
+# surface, e.g. btcrpass.WalletBitcoinCore) and runs their
+# @register_wallet_class decorators, populating wallet_types (module import
+# order, and hence decorator order, is documented in wallets.py).
 from .wallets import WalletBitcoinCore, WalletPywallet, WalletMultiBit, EncryptionParams, WalletBitcoinj, WalletCoinomi, WalletMultiBitHD, WalletAndroidSpendingPIN, WalletMsigna, WalletElectrum, WalletElectrum1, WalletElectrum2, WalletElectrumLooseKey, WalletElectrum28, WalletBlockchain, WalletBlockchainSecondpass, WalletBlockIO, WalletBitGo, WalletDogechain, WalletMetamask, WalletHodlHodl, WalletBither, public_key_to_address, compress, private_key_to_public_key, bip38decrypt_ec, bip38decrypt_non_ec, prefactor_to_passpoint, WalletBIP38, WalletBIP39, WalletSLIP39, WalletCardano, WalletPyCryptoHDWallet, WalletEthereumValidator, WalletYoroi, WalletBrainwallet, WalletRawPrivateKey, WalletEthKeystore, WalletImtokenKeystore, Walletbtc_com, Wallettoastwallet, WalletNull  # noqa: E402,F401
