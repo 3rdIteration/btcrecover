@@ -74,6 +74,7 @@ except:
 # pure-Python implementation (emitting a warning when the slow path is used).
 from btcrecover.crypto_backends import (
     privkey_to_pubkey,
+    pubkey_from_bytes,
     pubkey_to_bytes,
     BACKEND_NAME,
 )

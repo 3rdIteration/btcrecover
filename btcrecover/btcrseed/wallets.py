@@ -67,9 +67,32 @@ class WalletBase(object):
         _engine.disable_security_warnings = setflag
 
     @staticmethod
+    def _pubkey_hex_to_hash160(pubkey_hex):
+        """Convert a public key, as found in P2PK outputs, to the hash160 of its P2PKH address
+
+        :param pubkey_hex: a compressed or uncompressed public key in hex
+        :return: the hash160, or None if it isn't formatted like a public key
+        """
+        if not ((len(pubkey_hex) == 66 and pubkey_hex[:2] in ("02", "03")) or
+                (len(pubkey_hex) == 130 and pubkey_hex[:2] == "04")):
+            return None
+        try:
+            pubkey = binascii.unhexlify(pubkey_hex)
+            pubkey_from_bytes(pubkey)  # check that it's valid
+        except Exception as e:
+            raise ValueError("invalid public key '{}'".format(pubkey_hex)) from e
+        # The other (un)compressed form of the public key intentionally isn't matched, because
+        # that would cause the private key to be reported in the wrong format for this one
+        return ripemd160(hashlib.sha256(pubkey).digest())
+
+    @staticmethod
     def _addresses_to_hash160s(addresses):
         hash160s = set()
         for address in addresses:
+            pubkey_hash160 = WalletBase._pubkey_hex_to_hash160(address)
+            if pubkey_hash160:
+                hash160s.add(pubkey_hash160)
+                continue
             if address[:1] == "r": # Convert XRP addresses to standard Bitcoin Legacy Addresses
                 address = base58_tools.b58encode(
                     base58_tools.b58decode(address, alphabet=base58_tools.XRP_ALPHABET)).decode()

@@ -37,7 +37,7 @@ def build_parser():
     parser.add_argument("--wallet",      metavar="FILE",        help="the wallet file")
     parser.add_argument("--wallet-type", metavar="TYPE",        help="if not using a wallet file, the wallet type")
     parser.add_argument("--mpk",         metavar="XPUB-OR-HEX", help="if not using a wallet file, the master public key (xpub, ypub or zpub)")
-    parser.add_argument("--addrs",       metavar="ADDRESS",     nargs="+", help="if not using an mpk, address(es) in the wallet")
+    parser.add_argument("--addrs",       metavar="ADDRESS",     nargs="+", help="if not using an mpk, address(es) in the wallet; for Bitcoin-like coins, these can also be public keys in hex (e.g. from old P2PK outputs)")
     parser.add_argument("--addressdb",   metavar="FILE", nargs="*", action=AddressDBAction, help="if not using addrs, use one or more full address databases, which may be compact or compressed (default: %(const)s)", const=_engine.ADDRESSDB_DEF_FILENAME)
     parser.add_argument("--addr-limit",  type=int, metavar="COUNT", help="if using addrs or addressdb, the address generation limit")
     parser.add_argument("--addr-start-index",  type=int, metavar="COUNT", help="The index at which the addr-limit starts counting (Useful for wallets like Wasabi that may not start at zero)")

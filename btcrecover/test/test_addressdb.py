@@ -80,6 +80,7 @@ class TestCompactAddressSet(AddressDBTestCase):
                 for address in self.random_addresses(2000):
                     self.assertEqual(address in compact, address in standard)
                 compact.close()
+        standard.close()  # Windows can't replace files which are still open
 
     def test_equivalent(self):
         for table_len in (1, 2, 256, 512, 1024, 1 << 14):

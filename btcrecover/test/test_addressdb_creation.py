@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 from datetime import datetime
 
-from btcrecover import addressdb, addressdb_builder, btcrseed
+from btcrecover import addressdb, addressdb_builder, btcrpass, btcrseed
 from btcrecover.addressset import AddressSet, AddressSetFullError, create_address_db, xor_at
 
 ADDRESSES = ("1BQLm936mZ3VktjuuoN27dEYcUFWSqXfYh", "1MvHUYctH9NqsrKh2srxP1RU4UPuA3huZ7",
@@ -111,6 +111,19 @@ class TestCreateFromBlocks(CreationTestCase):
             b"\xa9\x14" + bytes(range(30)),       # merely starts like P2SH
         ])])
         self.check(self.create(), hashes + [taproot, hash160(uncompressed), hash160(compressed)])
+
+    def test_p2pk_recovery(self):
+        # Recover a private key given only an address database which includes the P2PK output that paid it
+        correct = "1ADF94484E9C820D69BC9770542B678DB677E7C354DC4BD27D7E9AC351698CB7"
+        wrong = "5db77aa7aea5ea7d6b4c64dab219972cf4763d4937d3e6e17f580436dcb10d36"
+        for compressed in (False, True):
+            with self.subTest(compressed=compressed):
+                pubkey = btcrpass.privkey_to_pubkey(bytes.fromhex(correct), compressed=compressed)
+                self.write_blocks(0, [create_block("2009-02-01", [bytes([len(pubkey)]) + pubkey + b"\xac"])])
+                self.create().close()
+                wallet = btcrpass.WalletRawPrivateKey(addressdb=self.filename)
+                self.assertEqual(wallet.return_verified_password_or_false((wrong, correct)), (correct, 2))
+                wallet.hash160s.close()
 
     def test_xor(self):
         addresses = self.random_addresses(6)
@@ -287,6 +300,12 @@ class TestCreateFromLists(CreationTestCase):
             list_file.write("address\tbalance\n{}\t123\n{}\t45\n".format(*ADDRESSES[1:]))
         self.check(self.create(addresslistfile=self.path("lists")),
                    [address_to_hash160(address) for address in ADDRESSES])
+
+    def test_public_keys(self):
+        pubkey = ("0496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52"
+                  "da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858ee")
+        address_set = self.create(addresslistfile=self.write_list("list.txt", (pubkey,)))
+        self.check(address_set, [address_to_hash160("12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX")])
 
     def test_failure(self):
         self.create(addresslistfile=self.write_list("list.txt", ADDRESSES)).close()
