@@ -78,9 +78,19 @@ class WalletBase(object):
             return None
         try:
             pubkey = binascii.unhexlify(pubkey_hex)
-            pubkey_from_bytes(pubkey)  # check that it's valid
-        except Exception as e:
+        except binascii.Error as e:
             raise ValueError("invalid public key '{}'".format(pubkey_hex)) from e
+        # Check for typos, i.e. that it's on the curve y^2 = x^3 + 7 (not all of the crypto backends do)
+        field_size = 2**256 - 2**32 - 977
+        x = int.from_bytes(pubkey[1:33], "big")
+        y_squared = (pow(x, 3, field_size) + 7) % field_size
+        if len(pubkey) == 65:
+            y = int.from_bytes(pubkey[33:], "big")
+            is_valid = max(x, y) < field_size and y * y % field_size == y_squared
+        else:
+            is_valid = x < field_size and pow(y_squared, (field_size - 1) // 2, field_size) == 1
+        if not is_valid:
+            raise ValueError("invalid public key '{}'".format(pubkey_hex))
         # The other (un)compressed form of the public key intentionally isn't matched, because
         # that would cause the private key to be reported in the wrong format for this one
         return ripemd160(hashlib.sha256(pubkey).digest())

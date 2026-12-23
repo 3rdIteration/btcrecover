@@ -4007,8 +4007,9 @@ class Test13RawPrivateKeyRecovery(unittest.TestCase):
         from btcrecover import btcrseed
         to_hash160s = btcrseed.WalletBase._addresses_to_hash160s
         self.assertEqual(to_hash160s(["12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX"]), to_hash160s([pubkey]))
-        with self.assertRaisesRegex(ValueError, "invalid public key"):
-            to_hash160s([pubkey[:-1] + "f"])  # not on the curve
+        for invalid in (pubkey[:-1] + "f", pubkey[:-1] + "x", "02" + "0" * 63 + "5", "02" + "f" * 64):
+            with self.assertRaisesRegex(ValueError, "invalid public key"):
+                to_hash160s([invalid])
 
     def test_rawprivatekey_Eth(self):
         wallet = btcrpass.WalletRawPrivateKey(addresses=['0xB9644424F9E639D1D0F27C4897e696CC324948BB'],
