@@ -47,6 +47,20 @@ def supportedChains(magic):
     return switcher.get(magic,-1)
 
 
+def write_text_address(address, addressType):
+    """Append the text representation of an address to addresses.txt"""
+    if addressType == 'Bech32':
+        text = bitcoinlib.encoding.pubkeyhash_to_addr_bech32(address)
+    elif addressType == 'Bech32m':
+        text = bitcoinlib.encoding.pubkeyhash_to_addr_bech32(address, witver = 1)
+    elif addressType == 'P2SH':
+        text = bitcoinlib.encoding.pubkeyhash_to_addr_base58(address, b'\x05')
+    else:
+        text = bitcoinlib.encoding.pubkeyhash_to_addr_base58(address)
+    with open("addresses.txt", "a") as text_file:
+        text_file.write(text + "\n")
+
+
 class AddressSetFullError(Exception):
     """Raised when adding an address to an AddressSet which has no more room"""
 
@@ -72,7 +86,7 @@ class AddressSet(object):
     HEADER_LEN = 65536
     assert HEADER_LEN % mmap.ALLOCATIONGRANULARITY == 0
 
-    def __init__(self, table_len, bytes_per_addr = 8, max_load = 0.75):
+    def __init__(self, table_len, bytes_per_addr = 8, max_load = 0.75, data = None):
         """
         :param table_len: hash table size in count of addresses; must be a power of 2
         :type table_len: int
@@ -80,6 +94,7 @@ class AddressSet(object):
         :type bytes_per_addr: int
         :param max_load: max permissible load factor before an exception is raised
         :type max_load: float
+        :param data: the hash table itself (default: a new empty one)
         """
         if table_len < 1 or 1 << (table_len.bit_length()-1) != table_len:
             raise ValueError("table_len must be a positive power of 2")
@@ -95,18 +110,13 @@ class AddressSet(object):
         self._max_len        = int(table_len * max_load)          # beyond this violates the load factor
         self._hash_bytes     = (table_len.bit_length() + 6) // 8  # number of bytes required for the mask
         self._hash_mask      = table_len - 1                      # mask used for the hash function
-        self._data           = bytearray(self._table_bytes)       # the table itself
+        self._data           = bytearray(self._table_bytes) if data is None else data  # the table itself
         self._dbfile         = None                               # file object, its .name is req'd for pickling
         self._mmap_access    = None                               # also required for pickling
         self.last_filenum    = None                               # will be serialized if set by the user
         if self._bytes_per_addr + self._hash_bytes > 20:
             raise ValueError("not enough bytes for both hashing and storage; "
                              "reduce either the bytes_per_addr or table_len")
-
-        if table_len > 1000 : #only display this if we are creating an addressDB
-            # Print Timestamp that this step occured
-            print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": ", end="")
-            print("Creating Address Database with room for", self._max_len, "addresses")
 
     def __getstate__(self):
         # mmaps can't be pickled, so save only what's needed to recreate the object from scratch later
@@ -147,14 +157,7 @@ class AddressSet(object):
         pos = self._find(address) #Check to see if the address is already in the addressDB
         if pos is not True: #If the address isn't in the DB, add it
             if textAddresses:
-                if addressType == 'Bech32':
-                    print(bitcoinlib.encoding.pubkeyhash_to_addr_bech32(address),file=open("addresses.txt", "a"))
-                if addressType == 'Bech32m':
-                    print(bitcoinlib.encoding.pubkeyhash_to_addr_bech32(address, witver = 1),file=open("addresses.txt", "a"))
-                elif addressType == 'P2SH':
-                    print(bitcoinlib.encoding.pubkeyhash_to_addr_base58(address, b'\x05'),file=open("addresses.txt", "a"))
-                elif addressType == 'P2PKH':
-                    print(bitcoinlib.encoding.pubkeyhash_to_addr_base58(address),file=open("addresses.txt", "a"))
+                write_text_address(address, addressType)
 
             bytes_to_add = address[ -(self._bytes_per_addr+self._hash_bytes) : -self._hash_bytes]
             if bytes_to_add.endswith(self._null_addr):
@@ -407,6 +410,8 @@ _P2WPKH_PREFIX = b"\x00\x14"
 _P2TR_PREFIX = b"\x51\x20"
 _P2PK_SUFFIX = b"\xac"
 
+MAX_BLOCKS_LEN_WITHOUT_NUMPY = 10 * 1000**3
+
 def _hash160(data):
     digest = hashlib.sha256(data).digest()
     try:
@@ -425,7 +430,6 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
     """Add the addresses in a list file, or in all the files of a folder, to address_set"""
     import btcrecover.btcrseed
     import pathlib
-    print("Initial AddressDB Contains", len(address_set), "Addresses")
 
     # Check whether we are looking at a file or a folder
     fileList = pathlib.Path(addresslistfile)
@@ -483,11 +487,11 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
                     address_set.add(hash160)
                     addresses_loaded += 1
                     if(addresses_loaded % 1000000 == 0):
-                        print("Checked:", addresses_loaded, "addresses in current file,", len(address_set), "in unique Hash160s in AddressDB")
+                        print("Checked:", addresses_loaded, "addresses in current file,", len(address_set), "total (might include duplicates)")
 
                 print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "   ", end="")
                 print("Checked:", addresses_loaded, "addresses in current file,", len(address_set),
-                      "in unique Hash160s in AddressDB")
+                      "total (might include duplicates)")
 
         except (OSError, EOFError, zlib.error) as e:
             # Continuing would create a database which is silently missing addresses
@@ -495,8 +499,7 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
 
         print("Finished: ", addresslistfile)
 
-    print("Finished AddressDB Contains", len(address_set), "Addresses")
-
+    
 
 def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
                      addressDB_yolo, outputToText, progress_bar):
@@ -681,19 +684,23 @@ def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum
         progress_bar.finish()
 
 
-def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = None, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False):
+def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = None, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False, temp_dir = None):
     """Creates an AddressSet database and saves it to a file
 
     :param dbfilename: the file name where the database is saved (overwriting it)
     :type dbfilename: str
     :param blockdir: the data directory where the Bitcoin block files reside
     :type blockdir: str
+    :param table_len: the minimum size of the database, as a power of 2 (default: the smallest suitable size)
+    :type table_len: int
     :param update: if True, the existing database file is updated from new txs
     :type update: bool
     :param progress_bar: True to enable the progress bar
     :type progress_bar: bool
     :param compact: True to save in the smaller compact format, see addressdb.py
     :type compact: bool
+    :param temp_dir: where to save temporary files (default: the same folder as the database)
+    :type temp_dir: str
     """
 
     if multiFile:
@@ -743,28 +750,39 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
             print("\nSaving changes to address database ...")
             address_set.close()
     else:
+        from . import addressdb, addressdb_builder
+        if not addresslistfile and not addressdb_builder.import_numpy():
+            # Check this now instead of failing after spending hours reading block files
+            blocks_len = sum(path.getsize(filename) for filename in glob.iglob(path.join(blockdir, "blk*.dat")))
+            if blocks_len > MAX_BLOCKS_LEN_WITHOUT_NUMPY:
+                raise ValueError("a blockchain this large requires NumPy (pip install numpy)")
+
         # The new file only replaces any existing one after it's been completely
         # written. Open it early to make sure we can.
         partial_filename = dbfilename + ".partial"
+        builder = addressdb_builder.AddressSetBuilder(temp_dir or path.dirname(path.abspath(dbfilename)))
         try:
-            with open(partial_filename, "wb") as dbfile:
-                try:
-                    address_set = AddressSet(1 << table_len)
-                except OverflowError:
-                    sys.exit("AddressDB too large for use with 32 bit Python. You will need to install a 64 bit (x64) version of Python 3 from python.org and try again")
-                add_addresses(address_set)
-                print("\nSaving address database ...")
-                if compact:
-                    from .addressdb import write_compact
-                    write_compact(address_set, dbfile)
-                else:
-                    address_set.tofile(dbfile)
-                address_set.close()
-            os.replace(partial_filename, dbfilename)
+            with open(partial_filename, "wb"):
+                pass
+            add_addresses(builder)
+            print("\nSaving address database ...")
+            address_count = builder.save(partial_filename, 1 << table_len if table_len else 1)
+            builder.close()
+            if compact:
+                addressdb.convert_to_compact(partial_filename, dbfilename).close()
+                os.remove(partial_filename)
+            else:
+                os.replace(partial_filename, dbfilename)
         except BaseException:
             if path.exists(partial_filename):
                 os.remove(partial_filename)
             raise
+        finally:
+            builder.close()
+        print("Saved {:,} addresses, {} is {:,} MiB".format(
+            address_count, dbfilename, (path.getsize(dbfilename) >> 20) + 1))
+        if not compact:
+            addressdb.create_filter_if_large(dbfilename)
 
     # Print Timestamp that this step occured
     print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": ", end="")

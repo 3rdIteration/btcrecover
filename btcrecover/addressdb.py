@@ -368,18 +368,6 @@ def _write_compact(config, read_table, dbfile, bytes_per_addr=None, filter_for=N
     return address_count
 
 
-def write_compact(address_set, dbfile):
-    """Save an AddressSet to an open file in the compact format"""
-    pos = 0
-
-    def read_table(length):
-        nonlocal pos
-        pos += length
-        return bytes(address_set._data[pos - length: pos])
-
-    return _write_compact(address_set.__dict__, read_table, dbfile)
-
-
 def _open_decompressed(filename):
     """Open a file for reading, decompressing it if necessary
 
@@ -440,7 +428,7 @@ def remove_filter(filename):
               .format(filename + FILTER_SUFFIX))
 
 
-def _load_standard(filename, supplied_filters):
+def _load_standard(filename, supplied_filters, preload=True):
     """Load a standard address database, using a filter if there is one or if it's large
 
     :param supplied_filters: a dict of fingerprints to filters, from which any that's used is removed
@@ -449,7 +437,7 @@ def _load_standard(filename, supplied_filters):
     filter_filename = filename + FILTER_SUFFIX
     has_filter = os.path.exists(filter_filename)
     if not supplied_filters and not has_filter and os.path.getsize(filename) < AUTO_FILTER_MIN_SIZE:
-        return AddressSet.fromfile(open(filename, "rb"))
+        return AddressSet.fromfile(open(filename, "rb"), preload=preload)
 
     fingerprint = _fingerprint(filename)
     address_filter = supplied_filters.pop(fingerprint, None)
@@ -462,16 +450,21 @@ def _load_standard(filename, supplied_filters):
             address_filter = None
     if not address_filter:
         if not has_filter and os.path.getsize(filename) < AUTO_FILTER_MIN_SIZE:
-            return AddressSet.fromfile(open(filename, "rb"))
+            return AddressSet.fromfile(open(filename, "rb"), preload=preload)
         print("Creating filter '{}' to reduce RAM usage, this is only done once ...".format(filter_filename))
         try:
             address_filter = create_filter(filename, DEFAULT_FILTER_BYTES)
         except OSError as e:
             print("warning: can't create the filter, loading the entire address database into RAM instead ({})"
                   .format(e), file=sys.stderr)
-            return AddressSet.fromfile(open(filename, "rb"))
+            return AddressSet.fromfile(open(filename, "rb"), preload=preload)
     print("Using filter", address_filter.filename)
     return FilteredAddressSet(address_filter, AddressSet.fromfile(open(filename, "rb"), preload=False))
+
+
+def create_filter_if_large(filename):
+    """Create the filter for a standard address database now, if loading it would do so anyway"""
+    _load_standard(filename, {}, preload=False).close()
 
 
 def convert_to_compact(source_filename, dest_filename, bytes_per_addr=None, filter_for=None):

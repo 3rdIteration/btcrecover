@@ -46,7 +46,8 @@ if __name__ == "__main__":
     parser.add_argument("--version", "-v", action="version", version="%(prog)s " + addressset.__version__)
     parser.add_argument("--dbyolo",     action="store_true", help="Disable checking whether input blockchain is compatible with this tool...")
     parser.add_argument("--addrs_to_text", action="store_true", help="Append all found addresses to address.txt in the working directory while creating addressDB (Useful for debugging, will slow down AddressDB creation and produce a really big file, about 4x the size of the required AddressDB, about 32GB as of Jan 2020)")
-    parser.add_argument("--dblength", default=31, help="The Maximum Number of Addresses the AddressDB can old, as a power of 2. Default = 31 ==> 2^31 Addresses. (Enough for BTC Blockchain @ April 2021", type=int)
+    parser.add_argument("--dblength", type=int, choices=range(8, 33), metavar="8-32", help="not normally needed, as the size is chosen automatically. Makes the AddressDB at least this size (as a power of 2) to leave more room for using --update later; 75%% of it can be used, e.g. 31 has room for 1.6 billion addresses")
+    parser.add_argument("--temp-dir", metavar="DIRECTORY", help="where to save temporary files while creating a large AddressDB (default: the same folder as the AddressDB)")
     parser.add_argument("--first-block-file", metavar="NUMBER", help="Start from a specific block file (Useful to keep DB size down. default: 0, or with --update the last one that was already processed)", type=int)
     parser.add_argument("--blocks-startdate", default="2009-01-01", help="Ignore blocks earlier than the given date, format must be YYYY-MM-DD (Useful to keep DB size down)")
     parser.add_argument("--blocks-enddate", default="3000-12-31", help="Ignore blocks later than the given date, format must be YYYY-MM-DD (Useful to keep DB size down)")
@@ -116,6 +117,8 @@ if __name__ == "__main__":
     blockdir = path.join(blockdir, "blocks")
 
     try:
-        addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact)
-    except (addressset.AddressSetFullError, ValueError, OSError) as e:
+        addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact, temp_dir = args.temp_dir)
+    except addressset.AddressSetFullError as e:
+        sys.exit("\nNot all addresses were added: {}. Create it again without --update to get a larger one.".format(e))
+    except (ValueError, OSError) as e:
         sys.exit("\nAddress database creation failed: {}".format(e))

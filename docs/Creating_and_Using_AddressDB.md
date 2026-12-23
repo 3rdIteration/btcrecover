@@ -16,27 +16,26 @@ I have created and uploaded AddressDatabases for some supported chains and will 
 
 ## Parameters to Manage AddressDB Size
 
-**dblength**
+The size of an AddressDB is chosen automatically, based on how many addresses are in it. It's always a power of 2, and at most 75% full:
 
-This tool creates a database file where you need to specify its maximum size beforehand. This maximum number of addresses is given as a power of 2, eg: --dblength 30 makes space about for 2^30 addresses, just under a billion... Basically, if there are more addresses in the blockchain than room in the file, the program will just crash, so you may need to re-run it and increase --dblength by one. It defaults to 30, which creates an ~8GB file and is enough for the Bitcoin Blockchain in Nov 2018. (I plan to change this behavior so that by default it will start small and retry a few times as required after the Python3 move) **The thing is that the AddressDB file size depends on the max number of addresses it can accomodate, not how many are used.** What this means is that if you are generating an addressDB for a smaller blockchain like Vertcoin, you can get away with specifying a smaller dblength to save space. If you leave it as the defaults, you will end up with an 8GB file when a ~30mb file would have worked. **Though if you have plenty of HDD space, then it doesn't matter** 
+| Up to this many addresses | AddressDB Size |
+| -------------------------:| --------------:|
+| 3.1 million               | 32 MiB         |
+| 100 million               | 1 GiB          |
+| 400 million               | 4 GiB          |
+| 800 million               | 8 GiB          |
+| 1.6 billion               | 16 GiB         |
+| 3.2 billion               | 32 GiB         |
 
-A rought guide of the blockchain, AddressDB size and optimal parameters as at Jan 2021 is:
+**Leaving room for updates**
 
-| Coin         | Blockchain Size | AddressDB Size  | Required DBLength |
-| -------------|:---------------:| ---------------:|------------------:|
-| Bitcoin      | 561 GB          | 16 GB            | 31                |
-| Bitcoin Cash | 155 GB          | 4 GB            | 29                |
-| Litecoin     | 133 GB            | 4 GB            | 29                |
-| Vertcoin     | 5 GB            | 32 MB           | 22                |
-| Monacoin     | 2.5 GB          | 32 MB           | 22                |
-| Ethereum     | N/A (AddressList from BigQuery with ~250 million addresses)           | 4 GB             | 29
-| Dogecoin      | N/A (Addresslist from BigQuery with ~60 million addresses) | 1GB | 27 |
-
-_If in doubt, just download the full blockchain and parse it in it entritiy... The default will be fine..._
+You don't normally need `--dblength`. Its only use is to leave more room for adding addresses later with `--update`, as an existing AddressDB can't grow. For example `--dblength 31` makes it at least 2^31 x 8 bytes = 16 GiB. If an AddressDB does run out of room then the update stops with an error, but the AddressDB remains usable, and it can be created again to get a larger one.
 
 **Limiting Date Range for AddressDB Creation**
 
 It is possible to create an address database that includes only addresses for transactions that happened between specific dates. This can be useful in that it requires less additional space for the AddressDB file and also uses significantly less ram. (Eg: You may select to only consider addresses that were used after you ordered your hardware wallet) This is done via the --blocks-startdate BLOCKS_STARTDATE and --blocks-enddate BLOCKS_ENDDATE arguments, with the date in the format of YYYY-MM-DD
+
+Blocks aren't stored in date order, so all of the block files are checked even if you use these. Skipping blocks which aren't in range is fast, particularly with an SSD.
 
 **Skipping X Number of Block Files in AddressDB Creation**
 
@@ -56,7 +55,7 @@ You can also create a filter in advance, which lets you choose how much of each 
 
     python create-address-db.py --make-filter addresses-BTC.db --filter-bytes 3
 
-These figures are for an AddressDB with 1.4 billion addresses and a dblength of 31, which by itself needs 17.2 GB of RAM:
+These figures are for an AddressDB with 1.4 billion addresses, which by itself needs 17.2 GB of RAM:
 
 | `--filter-bytes` | RAM needed | Disk reads when checking 100,000 addresses per second |
 | -----------------|-----------:|------------------------------------------------------:|
@@ -77,13 +76,13 @@ To convert an existing AddressDB (which can also be a .zip, .gz, .bz2 or .xz fil
 
     python create-address-db.py --convert addresses-BTC.db --dbfilename addresses-BTC-compact.db
 
-Conversion needs very little RAM. It takes a few minutes for a full Bitcoin AddressDB if NumPy is installed (`pip install numpy`), and longer without it. You can also add `--compact` when creating a new AddressDB, though creating it still needs as much RAM as a standard one.
+Conversion needs very little RAM. It takes a few minutes for a full Bitcoin AddressDB if NumPy is installed (`pip install numpy`), and longer without it. You can also add `--compact` when creating a new AddressDB.
 
 The size in bytes of a compact AddressDB is about:
 
-    (number of addresses x 8) + (2^dblength x 0.14)
+    (number of addresses x 8) + (size of the standard AddressDB / 57)
 
-For example, 1.4 billion addresses with a dblength of 31 takes 11.5 GB instead of 17.2 GB. This is useful if you are short of disk space. It needs more RAM than a standard AddressDB with a [filter](#using-less-ram-with-a-filter), because it all has to be loaded.
+For example, 1.4 billion addresses takes 11.5 GB instead of 17.2 GB. This is useful if you are short of disk space. It needs more RAM than a standard AddressDB with a [filter](#using-less-ram-with-a-filter), because it all has to be loaded.
 
 **Compact AddressDBs can't be updated with --update**, nor can they be converted back, and versions of BTCRecover from before this feature can't load them. If you update your AddressDBs then keep the standard one, and convert it again after each update.
 
@@ -144,7 +143,7 @@ And the seed with the number 1 instead of the first word...
 You can find more examples of tests that use the small AddressDBs in the unit tests covered in [test_seeds.py](https://github.com/3rdIteration/btcrecover/blob/master/btcrecover/test/test_seeds.py) , just search for the methods starting with "test_addressdb_" and the parameters will list the addressDB limit, test phrase, derivation path and AddressDB used.
 
 **Steps to Create an AddressDb from the Blockchain Data:**
- 1. You must use a computer with enough space for the full blockchain that you want to process and RAM equal to double the AddressDB size that you will end up with (This is an extremely generous estimate, you will likely be fine with less, but pretty much need to have at least as much as the AddressDB you want to create) . You must have the 64-bit version of Python installed. (Other smaller blockchains require significantly less space and RAM)
+ 1. You must use a computer with enough space for the full blockchain that you want to process, plus the AddressDB, plus temporary files (roughly 20 to 30 GB for Bitcoin, use `--temp-dir` to save them on a different drive). About 2 GB of free RAM is enough regardless of the size of the blockchain. You must have the 64-bit version of Python and NumPy (`pip install numpy`) installed; NumPy is optional for blockchains smaller than 10 GB.
 
  2. Install a full-node client for your blockchain of choice, such as [Bitcoin Core](https://bitcoincore.org/), [Bitcoin ABC](https://bitcoinabc.org), [Litecoin Core](https://litecoin.org), [Vertcoin](https://vertcoin.org/download-wallet/), [Monacoin Core](https://monacoin.org/). (A lite-client like Electrum, etc, won't work for this...)
 
@@ -152,7 +151,7 @@ You can find more examples of tests that use the small AddressDBs in the unit te
 
  4. Once your full-node client is synced, close the full-node client software.
 
- 5. (On OS X, rename the `create-address-db.py` script file to `create-address-db.command`.) Double-click on the `create-address-db.py` script (in the same folder as `seedrecover.py`) to build the address database using the fully-synced blockchain (it will be saved into the same directory as `create-address-db.py` with the name `addresses.db`) . This process will take about one hour, and use about 4 GB of both RAM and drive space.
+ 5. (On OS X, rename the `create-address-db.py` script file to `create-address-db.command`.) Double-click on the `create-address-db.py` script (in the same folder as `seedrecover.py`) to build the address database using the fully-synced blockchain (it will be saved into the same directory as `create-address-db.py` with the name `addresses.db`) . This takes several hours for a full Bitcoin blockchain.
 
  6. Follow the steps listed in the [Running *seedrecover.py*](Seedrecover_Quick_Start_Guide.md#running-seedrecoverpy) section, except that when you get to the address entry window in step 4, click `Cancel`.
 
@@ -164,9 +163,15 @@ Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as t
 
 An alternative way to create an addressDB is to use a list of addresses. (eg: A list of all Eth addresses from something like Google BigQuery)
 
-You simply need to specify the input list using the --inputlist parameter as well as specify the dblength that you want to use. (Otherwise it will default to 30, creating an 8gb file) You will likely also need the --multifileinputlist so that you can automatically include a list of files automatically created when you export data from bigquery to Google Cloud Storage.
+You simply need to specify the input list using the --inputlistfile parameter. This can be a single file, or a folder in which case all of the files in it are used, such as those automatically created when you export data from bigquery to Google Cloud Storage. NumPy is required if there are more than about 16 million addresses.
 
 If you want to combine addresses from multiple lists, or add a list of addresses to an existing blockchain generated addressDB, you can do this with the --update argument.
+
+An AddressDB created from block files by an older version of BTCRecover doesn't include addresses which only ever received P2PK outputs, such as most mining rewards from 2009 and 2010. To add these, make a backup of the AddressDB and then use:
+
+    python create-address-db.py --update --first-block-file 0 --blocks-enddate 2012-12-31 --dbfilename addresses-BTC.db
+
+If it was created with --blocks-enddate then create it again instead, as some blocks from shortly before that date might also be missing.
 
 Adding a file with about ~10 million addresses will take about a minute... (Based on performance from BigQuery Eth data)
 

@@ -9,9 +9,10 @@ import random
 import struct
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime
 
-from btcrecover import btcrseed
+from btcrecover import addressdb, addressdb_builder, btcrseed
 from btcrecover.addressset import AddressSet, AddressSetFullError, create_address_db, xor_at
 
 ADDRESSES = ("1BQLm936mZ3VktjuuoN27dEYcUFWSqXfYh", "1MvHUYctH9NqsrKh2srxP1RU4UPuA3huZ7",
@@ -75,7 +76,7 @@ class CreationTestCase(unittest.TestCase):
             list_file.write("".join(address + "\n" for address in addresses))
         return self.path(name)
 
-    def create(self, table_len=10, **kwds):
+    def create(self, table_len=None, **kwds):
         with contextlib.redirect_stdout(io.StringIO()):
             create_address_db(self.filename, self.block_dir, table_len, startBlockDate=kwds.pop("start", "2009-01-01"),
                               endBlockDate=kwds.pop("end", "3000-12-31"), progress_bar=False, **kwds)
@@ -172,6 +173,94 @@ class TestCreateFromBlocks(CreationTestCase):
         self.assertEqual(len(address_set), 192)
         for address in old + new[:187]:
             self.assertIn(address, address_set)
+
+
+class TestAddressSetBuilder(CreationTestCase):
+
+    def check_build(self, addresses, buffer_len, min_table_len=1, numpy=True):
+        """Compare the results to adding each address to an AddressSet"""
+        patches = {} if numpy else {"numpy": None}
+        with mock.patch.dict("sys.modules", patches), mock.patch.object(addressdb_builder, "BUFFER_RECORDS", buffer_len):
+            builder = addressdb_builder.AddressSetBuilder(self.temp_dir)
+            for address in addresses:
+                builder.add(address)
+            builder.last_filenum = 5
+            count = builder.save(self.filename, min_table_len)
+            builder.close()
+        self.assertEqual(sorted(os.listdir(self.temp_dir)), ["blocks", "test.db"])  # i.e. no temporary files
+
+        actual = AddressSet.fromfile(open(self.filename, "rb"))
+        expected = AddressSet(actual._dbLength)
+        for address in addresses:
+            expected.add(address)
+        self.assertEqual(count, len(expected))
+        self.assertEqual(len(actual), len(expected))
+        self.assertEqual(actual.last_filenum, 5)
+        for address in addresses + self.random_addresses(500):
+            self.assertEqual(address in actual, address in expected)
+        # Regardless of the order they were added in, linear probing always uses the same slots
+        null = b"\0" * 8
+        actual_table, expected_table = bytes(actual._data), bytes(expected._data)
+        actual.close()
+        self.assertEqual([actual_table[i: i + 8] == null for i in range(0, len(actual_table), 8)],
+                         [expected_table[i: i + 8] == null for i in range(0, len(expected_table), 8)])
+        self.assertEqual(sorted(actual_table[i: i + 8] for i in range(0, len(actual_table), 8)),
+                         sorted(expected_table[i: i + 8] for i in range(0, len(expected_table), 8)))
+
+    def test_random(self):
+        for count in (0, 1, 192, 193, 5000):
+            for buffer_len in (700, 100000):
+                for numpy in (True, False):
+                    with self.subTest(count=count, buffer_len=buffer_len, numpy=numpy):
+                        addresses = self.random_addresses(count)
+                        self.check_build(addresses + addresses[::3], buffer_len, numpy=numpy)
+
+    def test_multiple_regions(self):
+        # Reduce the bucket and region sizes, so that these tables have up to 2^12 regions like a large one does
+        with mock.patch.object(addressdb_builder, "REGION_BITS", 4):
+            for count in (5000, 40000):
+                with self.subTest(count=count):
+                    self.check_build(self.random_addresses(count), 3000)
+
+    def test_clusters(self):
+        # Long runs of used slots which span regions, and which wrap around the end of the table
+        with mock.patch.object(addressdb_builder, "REGION_BITS", 4):
+            for home in (30, 1000, 1023):
+                with self.subTest(home=home):
+                    addresses = [address[:-2] + struct.pack(">H", home) for address in self.random_addresses(100)]
+                    self.check_build(addresses + self.random_addresses(500), 90, min_table_len=1024)
+
+    def test_null(self):
+        addresses = self.random_addresses(10)
+        self.check_build(addresses + [b"\0" * 20], 100)
+
+    def test_table_len(self):
+        for count, minimum, expected in ((0, 1, 256), (192, 1, 256), (193, 1, 512), (5, 4096, 4096),
+                                         (1610612736, 1, 1 << 31), (1610612737, 1, 1 << 32)):
+            self.assertEqual(addressdb_builder.choose_table_len(count, minimum), expected)
+        with self.assertRaisesRegex(ValueError, "too many"):
+            addressdb_builder.choose_table_len(1 << 32)
+
+    def test_without_numpy(self):
+        with mock.patch.dict("sys.modules", numpy=None):
+            self.write_blocks(0, [create_block("2020-01-01", [p2pkh(b"1" * 20)])])
+            with mock.patch("btcrecover.addressset.MAX_BLOCKS_LEN_WITHOUT_NUMPY", 100):
+                with self.assertRaisesRegex(ValueError, "requires NumPy"):
+                    self.create()
+            with mock.patch.object(addressdb_builder, "MAX_RECORDS_WITHOUT_NUMPY", 2):
+                with self.assertRaisesRegex(ValueError, "requires NumPy"):
+                    self.create(addresslistfile=self.write_list("list.txt", ADDRESSES))
+
+    def test_compact_and_filter(self):
+        list_filename = self.write_list("list.txt", ADDRESSES)
+        hashes = [address_to_hash160(address) for address in ADDRESSES]
+        address_set = self.create(addresslistfile=list_filename, compact=True)
+        self.assertIsInstance(address_set, addressdb.CompactAddressSet)
+        self.check(address_set, hashes)
+        address_set.close()
+        with mock.patch.object(addressdb, "AUTO_FILTER_MIN_SIZE", 1):
+            self.check(self.create(addresslistfile=list_filename), hashes)
+        self.assertTrue(os.path.exists(self.filename + ".filter"))
 
 
 class TestCreateFromLists(CreationTestCase):

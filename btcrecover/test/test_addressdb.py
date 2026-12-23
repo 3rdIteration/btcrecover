@@ -114,14 +114,6 @@ class TestCompactAddressSet(AddressDBTestCase):
             with open(expected, "rb") as file1, open(actual, "rb") as file2:
                 self.assertEqual(file1.read(), file2.read())
 
-    def test_write_compact(self):
-        addresses = self.random_addresses(700)
-        source = self.create_db("standard.db", 1024, addresses)
-        with open(self.path("direct.db"), "w+b") as dbfile:
-            addressdb.write_compact(self.open_db(source), dbfile)
-        with open(self.path("direct.db"), "rb") as file1, open(self.convert(source), "rb") as file2:
-            self.assertEqual(file1.read(), file2.read())
-
     def test_pickle(self):
         addresses = self.random_addresses(100)
         compact = self.open_db(self.convert(self.create_db("standard.db", 256, addresses)))
