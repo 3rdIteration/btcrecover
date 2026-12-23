@@ -10,7 +10,8 @@ and check that BTCRecover tells the right password from similar ones:
 * with different styles of passwords, such as accented letters and emoji
 * from the command line to the result, just like a user would do it
 
-each time both with the CPU and with every OpenCL platform there is.
+each time both with the CPU and with every OpenCL platform there is, and for a few
+passwords also with the Python code that replaces pycryptodome if it isn't installed.
 """
 
 import contextlib
@@ -18,12 +19,13 @@ import importlib
 import io
 import itertools
 import os
+import sys
 import tempfile
 import unicodedata
 import unittest
 from unittest import mock
 
-from btcrecover import btcrpass, btcrseed, opencl_helpers
+from btcrecover import aes_backends, btcrpass, btcrseed, opencl_helpers
 from btcrecover.btcrpass import _engine
 from btcrecover.test import wallet_generators
 from btcrecover.test.test_opencl_hashes import opencl_platforms
@@ -159,10 +161,39 @@ class GeneratedWalletTest(unittest.TestCase):
             return "found it, but as number {} of {}".format(count, len(passwords))
         return None
 
+    def check_passwords(self, generator, passwords):
+        """passwords: pairs of a description and a password"""
+        self.assert_all_found({
+            key: self.search(
+                self.load(generator, password), password,
+                similar_passwords(password)[:generator.wrong_count],
+            )
+            for key, password in passwords
+        })
+
     def assert_all_found(self, results):
         self.assertTrue(results)
         wrong = {key: result for key, result in results.items() if result}
         self.assertEqual(wrong, {}, "wrong results for these passwords")
+
+
+@contextlib.contextmanager
+def without_pycryptodome():
+    """Use the slower Python code that BTCRecover comes with instead."""
+    # Not with mock.patch.dict, as that also forgets other modules imported meanwhile
+    modules = {
+        name: module for name, module in sys.modules.items()
+        if name.split(".")[0] == "Crypto"
+    }
+    try:
+        sys.modules.update(dict.fromkeys(["Crypto", *modules]))
+        with mock.patch.object(aes_backends, "_HAS_CRYPTO", False):
+            btcrpass.load_aes256_library()
+            yield
+    finally:
+        del sys.modules["Crypto"]
+        sys.modules.update(modules)
+        btcrpass.load_aes256_library()
 
 
 def style_passwords(generator):
@@ -175,24 +206,29 @@ def style_passwords(generator):
 
 class TestCPU(GeneratedWalletTest):
 
-    def check(self, generator, passwords):
-        self.assert_all_found({
-            key: self.search(
-                self.load(generator, password), password,
-                similar_passwords(password)[:generator.wrong_count],
-            )
-            for key, password in passwords
-        })
-
     def check_lengths(self, generator):
         self.prepare(generator)
-        self.check(
+        self.check_passwords(
             generator, ((length, password_of_length(length)) for length in generator.lengths)
         )
 
     def check_styles(self, generator):
         self.prepare(generator)
-        self.check(generator, style_passwords(generator))
+        self.check_passwords(generator, style_passwords(generator))
+
+
+class TestWithoutPyCryptoDome(GeneratedWalletTest):
+
+    # These don't work without it
+    USED_BY = {"eth_keyfile", "py_crypto_hd_wallet", "sjcl", "staking_deposit"}
+
+    def check_few(self, generator):
+        self.prepare(generator)
+        passwords = {length: password_of_length(length) for length in (1, 33, 64)}
+        for password in passwords.values():
+            generator.wallet(password)  # these can use it
+        with without_pycryptodome():
+            self.check_passwords(generator, passwords.items())
 
 
 @unittest.skipUnless(opencl_platforms(), "requires OpenCL and a compatible device")
@@ -302,13 +338,15 @@ def add_tests():
         def test(self):
             getattr(self, check)(generator)
 
-        assert not hasattr(test_class, name), name
+        assert name.isidentifier() and not hasattr(test_class, name), name
         setattr(test_class, name, test)
 
     for name, generator in GENERATORS.items():
         add(TestCPU, "check_lengths", generator, "test_{}_lengths".format(name))
         if generator.first_version:
             add(TestCPU, "check_styles", generator, "test_{}_styles".format(name))
+        if not TestWithoutPyCryptoDome.USED_BY.intersection(generator.needs):
+            add(TestWithoutPyCryptoDome, "check_few", generator, "test_{}".format(name))
         add(TestCommandLine, "check_cpu", generator, "test_{}_cpu".format(name))
         if generator.opencl:
             add(TestOpenCL, "check", generator, "test_{}".format(name))

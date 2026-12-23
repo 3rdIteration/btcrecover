@@ -26,9 +26,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import struct
 import unicodedata
+import unittest
 import zlib
 
 import btcrecover
@@ -39,7 +41,14 @@ try:
     from Crypto.Hash import RIPEMD160
     from Crypto.PublicKey import ECC
 except ImportError:
-    AES = None
+    class Missing:
+        """Skip the tests of just those generators that use this."""
+
+        def __getattr__(self, name):
+            raise unittest.SkipTest("requires pycryptodome")
+
+    AES = ChaCha20_Poly1305 = ECC = Missing()
+    RIPEMD160 = None
 
 IV = bytes(range(16))
 SALT = bytes(range(100, 132))
@@ -83,12 +92,13 @@ class Generator:
         self.options = options
         self.ascii_only = ascii_only
         self.wrong_count = wrong_count
-        self.name = "_".join(
+        # This becomes part of the name of a test, which must be valid in Python
+        self.name = re.sub(r"\W", "_", "_".join(
             [make.__name__] + [
                 name if value is True else "{}_{}".format(name, value)
                 for name, value in options.items()
             ]
-        )
+        ))
         self.first_version = True
 
     @functools.lru_cache(maxsize=None)
@@ -226,7 +236,12 @@ def double_sha256(data):
 
 
 def hash160(data):
-    return RIPEMD160.new(sha256(data)).digest()
+    if RIPEMD160:
+        return RIPEMD160.new(sha256(data)).digest()
+    try:
+        return hashlib.new("ripemd160", sha256(data)).digest()
+    except ValueError:
+        raise unittest.SkipTest("requires pycryptodome") from None
 
 
 def hmac_sha512(key, data):
