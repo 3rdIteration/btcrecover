@@ -637,6 +637,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#which-version-of-python-should-i-use" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which version of Python should I use?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#windows" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -738,10 +749,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#python-314-and-coincurve" class="md-nav__link">
+  <a href="#python-315" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Python 3.14 and coincurve
+        Python 3.15
       
     </span>
   </a>
@@ -826,15 +837,15 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#secp256k1-backends-coincurve-wallycore-pure-python" class="md-nav__link">
+  <a href="#secp256k1-backends-wallycore-coincurve-pure-python" class="md-nav__link">
     <span class="md-ellipsis">
       
-        secp256k1 Backends (coincurve / wallycore / pure-Python)
+        secp256k1 Backends (wallycore / coincurve / pure-Python)
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="secp256k1 Backends (coincurve / wallycore / pure-Python)">
+    <nav class="md-nav" aria-label="secp256k1 Backends (wallycore / coincurve / pure-Python)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2715,7 +2726,7 @@
 <h1 id="installing-btcrecover">Installing BTCRecover</h1>
 <p>There are a few basic steps to installing BTCRecover.</p>
 <p>1) Download and unzip the BTCRecover script</p>
-<p>2) Download and install Python3</p>
+<p>2) Download and install Python3 (<a href="#which-version-of-python-should-i-use">see which version is recommended for your system</a>)</p>
 <p>3) Install required packages via Python PIP</p>
 <p>4) (Optional) Install PyOpenCL module for GPU Acceleration</p>
 <p>5) Test your installation (Optional, but a good idea)</p>
@@ -2730,49 +2741,101 @@
 <p>Just download the latest version from <a href="https://github.com/3rdIteration/btcrecover/archive/master.zip">https://github.com/3rdIteration/btcrecover/archive/master.zip</a> and unzip it to a location of your choice. There’s no installation procedure for <em>btcrecover</em> itself, however there are additional requirements below depending on your operating system and the wallet type you’re trying to recover.</p>
 <p>You can also use Git (If you have it installed) to do this with the command <code>git clone https://github.com/3rdIteration/btcrecover/</code></p>
 <h2 id="2-install-python">2) Install Python</h2>
-<p><strong>Note:</strong> Only Python 3.11 and later are officially supported (Python 3.10 reached end-of-life in October 2026)... BTCRecover is automatically tested with all supported Python versions (3.11, 3.12, 3.13, 3.14, 3.15) on Linux and most of them on Windows. On MacOS it is tested with Python 3.13 (recommended) and with the version that Homebrew currently installs by default. Some features of BTCRecover may work on earlier versions of Python, your best bet is to use run-all-tests.py to see what works and what doesn't...</p>
-<p><strong>Recommended Python version: 3.13.</strong> It is the newest version where every package
-installs, so you get the fastest secp256k1 backend and support for every wallet type.</p>
+<h3 id="which-version-of-python-should-i-use">Which version of Python should I use?</h3>
 <table>
 <thead>
 <tr>
-<th>Python</th>
-<th>secp256k1 backend</th>
-<th><code>requirements-full.txt</code></th>
+<th>Platform</th>
+<th>Recommended version</th>
+<th>How to get it</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>3.11 – 3.13</td>
-<td><code>coincurve</code> (fast)</td>
-<td>Everything</td>
+<td>Windows</td>
+<td><strong>Python 3.13</strong></td>
+<td><a href="https://apps.microsoft.com/detail/9PNRBTZXMB4Z">Microsoft Store</a>, see <a href="#windows">Windows</a></td>
 </tr>
 <tr>
-<td>3.14</td>
-<td><code>wallycore</code> (about as fast)</td>
-<td>Skips <code>bip-utils</code>, <code>py_crypto_hd_wallet</code>, <code>slip10</code> and <code>stellar_sdk</code></td>
+<td>MacOS</td>
+<td><strong>Python 3.13</strong></td>
+<td><code>brew install python@3.13</code>, <strong>not</strong> <code>brew install python</code>, see <a href="#macos">MacOS</a></td>
 </tr>
 <tr>
-<td>3.15</td>
-<td>Pure Python (around 100× slower for public-key derivation)</td>
-<td>Same as 3.14</td>
+<td>Ubuntu 26.04</td>
+<td><strong>Python 3.14</strong></td>
+<td>Already installed, see <a href="#linux">Linux</a></td>
+</tr>
+<tr>
+<td>Ubuntu 24.04, Linux Mint 22, Debian 12 and 13</td>
+<td><strong>The version it comes with</strong> (3.11, 3.12 or 3.13)</td>
+<td>Already installed, see <a href="#linux">Linux</a></td>
+</tr>
+<tr>
+<td>Android (Termux)</td>
+<td><strong>The version it comes with</strong></td>
+<td>Termux only provides one version, see <a href="#android-via-termux">Termux</a></td>
 </tr>
 </tbody>
 </table>
-<p>The gaps are because some packages don't have pre-built wheels for the newest Python
-versions yet. See <a href="#python-314-and-coincurve">Python 3.14 and coincurve</a>.</p>
+<p>Python 3.11, 3.12, 3.13 and 3.14 all run at full speed and support every wallet type, so there is no need to change if you already have one of these. <strong>Avoid Python 3.15 for now</strong>, as some of the packages that BTCRecover uses don't support it yet:</p>
+<table>
+<thead>
+<tr>
+<th>Python</th>
+<th>Speed (secp256k1 backend)</th>
+<th>Wallet support with <code>requirements-full.txt</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.11, 3.12, 3.13, 3.14</td>
+<td>Fast (<code>wallycore</code>)</td>
+<td>Everything</td>
+</tr>
+<tr>
+<td>3.15</td>
+<td>Around 100× slower for public-key derivation (pure Python)</td>
+<td>Everything except Avalanche, Cosmos, Hedera, MultiversX (Elrond), Polkadot, Secret Network, Solana, Tezos and Tron</td>
+</tr>
+<tr>
+<td>3.10 and older</td>
+<td>Not supported</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>BTCRecover is automatically tested with Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Linux and Windows. On MacOS it is tested with Python 3.13 and with the version that Homebrew currently installs by default. Some features may work on earlier versions of Python, your best bet is to use run-all-tests.py to see what works and what doesn't...</p>
 <h3 id="windows">Windows</h3>
 <p>Video Demo of Installing BTCRecover in Windows: <a href="https://youtu.be/JveLyJqEgLk">https://youtu.be/JveLyJqEgLk</a></p>
-<p>Install Python 3.13 via the Windows Store.</p>
+<p>Install <a href="https://apps.microsoft.com/detail/9PNRBTZXMB4Z">Python 3.13 from the Microsoft Store</a>. Make sure that you choose <strong>Python 3.13</strong>, as the Store also lists newer versions.</p>
+<p>Then check which version the <code>python</code> command uses:</p>
+<div class="highlight"><pre><span></span><code>python --version
+</code></pre></div>
+<p>If this doesn't say 3.13, you have another version of Python installed as well. In that case, use <code>python3.13</code> in place of <code>python</code>, and <code>python3.13 -m pip</code> in place of <code>pip3</code>, for all of the commands in this documentation.</p>
 <p><strong>Note for Large Multi-CPU Systems:</strong> Windows limits the number of possible threads to 64. If your system has more logical/physical cores than this, your best bet is to run the tool in Linux. (Ubuntu is an easy place to start)</p>
 <h3 id="linux">Linux</h3>
 <p>Video Demo of Installing BTCRecover in Ubuntu Live USB: <a href="https://youtu.be/Met3NbxcZTU">https://youtu.be/Met3NbxcZTU</a></p>
-<p>Most modern distributions include Python 3 pre-installed. Older Linux distributions will include Python2, so you will need to install python3.</p>
+<p>Most modern distributions include Python 3 pre-installed. Check which version you have with the command:</p>
+<div class="highlight"><pre><span></span><code>python3 --version
+</code></pre></div>
+<p><strong>If this says 3.11, 3.12, 3.13 or 3.14, you can use it as it is.</strong> This includes Ubuntu 24.04 (3.12) and Ubuntu 26.04 (3.14).</p>
+<p><strong>If this says 3.15 or later, install Python 3.13 alongside it.</strong> On Ubuntu LTS releases, you can get it from the <a href="https://launchpad.net/~deadsnakes/+archive/ubuntu/ppa">deadsnakes PPA</a>, a widely used third-party package source:</p>
+<div class="highlight"><pre><span></span><code>sudo add-apt-repository ppa:deadsnakes/ppa
+sudo apt install python3.13 python3.13-venv python3.13-tk python3.13-dev build-essential
+</code></pre></div>
+<p>On Fedora, use <code>sudo dnf install python3.13 python3.13-tkinter python3.13-devel gcc</code> instead.</p>
+<p>Then, from inside the BTCRecover folder, create a virtual environment that uses it:</p>
+<div class="highlight"><pre><span></span><code>python3.13 -m venv venv
+source venv/bin/activate
+</code></pre></div>
+<p>This makes the <code>python3</code> and <code>pip3</code> commands in the rest of this guide use Python 3.13. <strong>Run the second command again each time you open a new terminal window.</strong> Don't replace or remove the version of Python that came with your system, as other parts of the system depend on it.</p>
 <p>If you are using SeedRecover, you will also need to install tkinter (python3-tk) if you want to use the default GUI popups for seedrecover. (Command line use will work find without this package)</p>
 <p>Some distributions of Linux will bundle this with Python3, but for others like Ubuntu, you will need to manually install the tkinter module.</p>
 <p>You can install this with the command: <code>sudo apt install python3-tk</code></p>
 <p>If any of the "pip3" commands below fail, you may also need to install PIP via the command: <code>sudo apt install python3-pip</code></p>
 <p>If your installation fails to build cffi, you may also need to install libffi-dev with the command: <code>sudo apt install libffi-dev</code></p>
+<p>Some of the packages in <code>requirements-full.txt</code> are compiled during installation, so if you are installing those you will also need: <code>sudo apt install build-essential python3-dev</code></p>
 <p>If you get a message that there is no installation candidate for Python3-pip, you will need to enable the "universe" repository with the command: <code>sudo add-apt-repository universe</code></p>
 <p>You can then re-run the command to install python3-pip from above.</p>
 <h3 id="android-via-termux">Android via Termux</h3>
@@ -2794,7 +2857,7 @@ versions yet. See <a href="#python-314-and-coincurve">Python 3.14 and coincurve<
 <p>Install Termux following the instructions here: <a href="https://termux.dev/en/">https://termux.dev/en/</a> (Currently not officially distributed on Google Play and the version on Google Play is not currently up-to-date)</p>
 </li>
 </ul>
-<p>You will then need to install Python as well as some other packages (Mostly the Coincurve build requirements)</p>
+<p>You will then need to install Python as well as some other packages (Mostly the Coincurve build requirements). Termux only provides one version of Python, so use that one. The version makes little difference here, as <a href="#termux-and-the-secp256k1-backends">Termux always uses the slower pure-Python backend</a>.</p>
 <div class="highlight"><pre><span></span><code>pkg install python-pip git autoconf automake build-essential libtool pkg-config llvm lld rust libsodium
 </code></pre></div>
 <p>The <code>python-pip</code> package already includes PIP. Attempting to upgrade it with
@@ -2815,7 +2878,7 @@ source, <code>import coincurve</code> fails at runtime with
 <code>wallycore</code> package also has no Android/aarch64 wheel and its source build fails.
 As a result, the only secp256k1 backend that works on Termux is the bundled
 <strong>pure-Python</strong> implementation — which is correct but around 100× slower for
-public-key derivation (see <a href="#secp256k1-backends-coincurve-wallycore-pure-python">secp256k1 Backends</a>).</p>
+public-key derivation (see <a href="#secp256k1-backends">secp256k1 Backends</a>).</p>
 <p>Two practical consequences:</p>
 <ul>
 <li>Install the <strong>base</strong> <code>requirements.txt</code> only (or install <code>wallycore</code> and
@@ -2862,30 +2925,11 @@ source venv/bin/activate
 <p>This will give you the functionality needed for recovery of Bitcoin and Ethereum wallets (and clones of these chains) from BIP39/SLIP39 seeds and mnemonics. Support for wallet <em>files</em> and other coins needs additional packages; see <a href="#packages-for-extended-wallet-support">Packages for Extended Wallet Support</a> and the <a href="#wallet-python-package-requirements">Wallet Python Package Requirements</a> list below.</p>
 <p>If when run this command, you get an error message similar to <strong>error: externally-managed-environment</strong> then you need to add an additional argument <code>--break-system-packages</code> to the above command. (So the command will be <code>pip3 install -r requirements.txt --break-system-packages</code>) </p>
 <p>Note: If you use Python for other things beyond BTCRecover, then the <code>--break-system-packages</code> could cause other issues, but in such situations, managing your python virtual environments for your specific system is beyond the scope of this documentation.</p>
-<h4 id="python-314-and-coincurve">Python 3.14 and coincurve</h4>
-<p><strong>coincurve does not currently ship pre-built wheels for Python 3.14 or later</strong>, and
-building it from source currently fails for both available releases:</p>
-<ul>
-<li><strong>coincurve 21</strong> fails with <code>RuntimeError: Expected exactly one LICENSE file in cffi distribution, got 0</code>.</li>
-<li><strong>coincurve 20</strong> fails with <code>ERROR: Use build.verbose instead of cmake.verbose for scikit-build-core &gt;= 0.10</code>.</li>
-</ul>
-<p>Pre-built wheels exist only up to Python 3.13 (coincurve 21) / 3.12 (coincurve 20)
-on Windows, macOS, and Linux, so most desktop users on Python 3.11–3.13 are
-unaffected. If you are on <strong>Python 3.14 or later</strong> (or any platform without a pre-built
-wheel), coincurve cannot be installed at all right now.</p>
-<p>Because BTCRecover now uses a pluggable secp256k1 backend, this is not fatal:
-on Python 3.14, <code>requirements.txt</code> installs <strong>wallycore</strong> and BTCRecover will
-automatically use it instead of coincurve and run at full C-accelerated speed.
-<strong>On Python 3.15 there is no pre-built wallycore wheel either</strong>, so it is skipped.
-If neither coincurve nor wallycore can be installed, BTCRecover falls back to
-the bundled pure-Python implementation (with a startup warning) — correct, but
-around 100× slower for public-key derivation. You can force a backend with the
-<code>BTCR_BACKEND</code> environment variable (see
-<a href="#secp256k1-backends-coincurve-wallycore-pure-python">secp256k1 Backends</a>).</p>
-<p><strong>Caveat for <code>requirements-full.txt</code> on Python 3.14 and later:</strong> <code>bip-utils</code>,
-<code>py_crypto_hd_wallet</code>, <code>slip10</code> and <code>stellar_sdk</code> need <code>coincurve</code>, so they are
-skipped on these versions and the wallet types that need them won't work. If you need
-one of those wallet types, use Python 3.13.</p>
+<p><a id="python-314-and-coincurve"></a></p>
+<h4 id="python-315">Python 3.15</h4>
+<p><code>wallycore</code>, the library that BTCRecover uses for fast public-key derivation, does not have a pre-built package for Python 3.15 yet, so <code>requirements.txt</code> skips it there. BTCRecover still works, using its bundled pure-Python implementation (with a startup warning), but this is around 100× slower for public-key derivation. See <a href="#secp256k1-backends">secp256k1 Backends</a>.</p>
+<p>For the same reason, <code>requirements-full.txt</code> skips <code>bip-utils</code> and <code>py_crypto_hd_wallet</code> on Python 3.15, so these wallets won't work: Avalanche, Cosmos, Hedera, MultiversX (Elrond), Polkadot, Secret Network, Solana, Tezos and Tron.</p>
+<p>If either of these affects you, use the <a href="#which-version-of-python-should-i-use">recommended version of Python</a> for your platform instead.</p>
 <h3 id="packages-for-extended-wallet-support">Packages for Extended Wallet Support</h3>
 <p>Depending on your wallet type, you may also want to install the packages required for full wallet support. This is a much larger download and may also require that you install additional software on your PC for these packages to build and install.</p>
 <p><code>pip3 install -r requirements-full.txt</code></p>
@@ -2906,9 +2950,9 @@ one of those wallet types, use Python 3.13.</p>
 <li>MultiBit Classic - recommended: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>MultiBit HD - optional: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>Electrum (1.x or 2.x) - recommended: <a href="#pycryptodome">PyCryptoDome</a></li>
-<li>Electrum 2.8+ fully encrypted wallets - <a href="../Seedrecover_Quick_Start_Guide/#installation">coincurve</a>, optional: <a href="#pycryptodome">PyCryptoDome</a></li>
-<li>BIP-39 Bitcoin passphrases (e.g. TREZOR) - <a href="../Seedrecover_Quick_Start_Guide/#installation">coincurve</a></li>
-<li>BIP-39 Ethereum passphrases (e.g. TREZOR) - <a href="#pycryptodome">PyCryptoDome</a> <a href="../Seedrecover_Quick_Start_Guide/#installation">coincurve</a></li>
+<li>Electrum 2.8+ fully encrypted wallets - <a href="#secp256k1-backends">wallycore</a>, optional: <a href="#pycryptodome">PyCryptoDome</a></li>
+<li>BIP-39 Bitcoin passphrases (e.g. TREZOR) - <a href="#secp256k1-backends">wallycore</a></li>
+<li>BIP-39 Ethereum passphrases (e.g. TREZOR) - <a href="#pycryptodome">PyCryptoDome</a> <a href="#secp256k1-backends">wallycore</a></li>
 <li>Bitcoinj &amp; Coinomi seed recovery (seedrecover.py) - <a href="https://pypi.org/project/protobuf/">Google protobuf</a></li>
 <li>Block.io - <a href="https://pypi.org/project/ecdsa/">ecdsa</a></li>
 <li>BitGo - <a href="https://pypi.org/project/sjcl/">sjcl</a></li>
@@ -2923,7 +2967,7 @@ one of those wallet types, use Python 3.13.</p>
 <li>Bitcoin Wallet for Android/BlackBerry backup - recommended: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>Bitcoin Wallet for Android/BlackBerry spending PIN - <a href="#scrypt">scrypt</a>, <a href="https://pypi.org/project/protobuf/">Google protobuf</a>, optional: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>KnC Wallet for Android backup - recommended: <a href="#pycryptodome">PyCryptoDome</a></li>
-<li>Bither - <a href="../Seedrecover_Quick_Start_Guide/#installation">coincurve</a>, optional: <a href="#pycryptodome">PyCryptoDome</a></li>
+<li>Bither - <a href="#secp256k1-backends">wallycore</a>, optional: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>Litecoin-Qt -  optional: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>Electrum-LTC - recommended: <a href="#pycryptodome">PyCryptoDome</a></li>
 <li>Litecoin Wallet for Android - recommended: <a href="#pycryptodome">PyCryptoDome</a></li>
@@ -2950,7 +2994,7 @@ one of those wallet types, use Python 3.13.</p>
 </li>
 <li>
 <p>BIP38 Encrypted Private Keys: <a href="#scrypt">scrypt</a>; recommended for speed:
-  <a href="#secp256k1-backends">coincurve or wallycore</a>
+  <a href="#secp256k1-backends">wallycore</a>
   and <a href="#pycryptodome">PyCryptoDome</a>. BIP38 uses bundled Python fallbacks when the
   native ECC or AES libraries are unavailable; <code>ecdsa</code> is no longer required
   for BIP38. Optional <a href="../GPU_Acceleration/#cuda-acceleration-for-bip38-nvidia">CUDA acceleration</a>
@@ -2964,28 +3008,28 @@ approximately 20% slower for BIP38 operations and other wallet formats that rely
 on scrypt.</p>
 <hr />
 <p><a id="secp256k1-backends"></a></p>
-<h3 id="secp256k1-backends-coincurve-wallycore-pure-python">secp256k1 Backends (coincurve / wallycore / pure-Python)</h3>
-<p>BTCRecover no longer hard-depends on <code>coincurve</code> for secp256k1 operations
+<h3 id="secp256k1-backends-wallycore-coincurve-pure-python">secp256k1 Backends (wallycore / coincurve / pure-Python)</h3>
+<p>BTCRecover uses one of three libraries for secp256k1 operations
 (public-key derivation, including BIP38 verification, P2TR taproot tweaking,
-and Electrum 2.8 ECIES). It
-selects a backend automatically, in this order:</p>
+and Electrum 2.8 ECIES). It selects one automatically, in this order:</p>
 <ol>
-<li><strong>coincurve</strong> — Used when the <code>coincurve</code> package is installed (this is the
-    default when you install <code>requirements.txt</code> or <code>requirements-full.txt</code>).</li>
-<li><strong>wallycore</strong> — Used when <code>coincurve</code> is <em>not</em> installed but <code>wallycore</code>
-    is. <code>wallycore</code> is already a dependency of <code>requirements-full.txt</code> and is
-    also usable with the base requirements by installing it separately
-    (<code>pip install wallycore</code>). It covers every secp256k1 operation BTCRecover
-    needs, at roughly the same speed as <code>coincurve</code> (see Performance below).</li>
-<li><strong>pure-Python</strong> — Used only when neither <code>coincurve</code> nor <code>wallycore</code> is
+<li><strong>wallycore</strong> — The default, installed by both <code>requirements.txt</code> and
+    <code>requirements-full.txt</code>. It is actively maintained and has pre-built
+    packages for Python 3.11 to 3.14.</li>
+<li><strong>coincurve</strong> — Used only when <code>wallycore</code> is not installed. It runs at
+    roughly the same speed (see Performance below), but its last release was in
+    March 2025 and it doesn't support Python 3.14 or later. If there is no
+    pre-built <code>wallycore</code> package for your system (such as Windows on ARM), you
+    can use Python 3.13 or earlier and install it with <code>pip install coincurve</code>.</li>
+<li><strong>pure-Python</strong> — Used only when neither <code>wallycore</code> nor <code>coincurve</code> is
     available. A warning is printed on startup. This keeps BTCRecover working in
     minimal environments (e.g. Termux, or platforms without pre-built C
     extension wheels), but it is dramatically slower for secp256k1-heavy
     recoveries.</li>
 </ol>
 <p>You can force a specific backend (for testing, or to avoid an unwanted
-dependency) by setting the <code>BTCR_BACKEND</code> environment variable to <code>coincurve</code>,
-<code>wallycore</code>, or <code>purepython</code> before running BTCRecover. If the forced backend is
+dependency) by setting the <code>BTCR_BACKEND</code> environment variable to <code>wallycore</code>,
+<code>coincurve</code>, or <code>purepython</code> before running BTCRecover. If the forced backend is
 not available, BTCRecover warns and falls back to the next available one — so
 setting <code>BTCR_BACKEND</code> is not by itself proof of which backend ran. To check
 what is actually in use:</p>
@@ -2996,8 +3040,7 @@ reporting results labelled with a backend that did not actually run.</p>
 <h4 id="performance">Performance</h4>
 <p><strong><code>coincurve</code> and <code>wallycore</code> perform roughly the same on most systems.</strong> Both
 wrap a C implementation of secp256k1, so the gap between them is typically within
-run-to-run noise. Pick whichever installs cleanly on your platform (see the
-Python 3.14 and Termux notes above) rather than choosing one for speed.</p>
+run-to-run noise, and there is no speed advantage in switching from the default.</p>
 <p>Both are <strong>well over 100× faster</strong> than the pure-Python backend at public-key
 derivation, which is what dominates a standard BIP-39 wallet recovery. Indicative
 single-threaded figures (AMD Ryzen 9 9950X, Python 3.13) — absolute numbers vary
@@ -3034,7 +3077,7 @@ widely with hardware, so the ratios are the point:</p>
 </table>
 <p>The pure-Python backend is perfectly usable for small
 jobs and for verifying dependencies aren't required, but for large password or
-seed searches you should install <code>coincurve</code> or <code>wallycore</code> to avoid runtimes
+seed searches you should install <code>wallycore</code> to avoid runtimes
 that are two orders of magnitude longer.</p>
 <p>For <strong>simple recoveries</strong> — 1–2 missing or wrong BIP-39 words (e.g. a wrong
 word from a known wallet, or one word you don't fully remember) — the
