@@ -1300,7 +1300,7 @@ class TestBackendSelection(unittest.TestCase):
         wallet.isWarpwallet = True
         args = argparse.Namespace(enable_opencl=False, enable_cuda=False)
         with mock.patch.object(btcrpass, "module_opencl_available", True), \
-                mock.patch.object(btcrpass, "pyopencl", create=True) as opencl, \
+                mock.patch.object(btcrpass._engine, "pyopencl", create=True) as opencl, \
                 mock.patch.object(btcrpass, "_configure_backend_probe") as configure:
             self.assertEqual(btcrpass.available_backends(wallet), ["cpu"])
             self.assertIsNone(btcrpass.auto_select_backend(args, wallet))
@@ -1316,7 +1316,7 @@ class TestBackendSelection(unittest.TestCase):
         platform = mock.Mock()
         platform.get_devices.return_value = [object()]
         with mock.patch.object(btcrpass, "module_opencl_available", True), \
-                mock.patch.object(btcrpass, "pyopencl", create=True) as opencl:
+                mock.patch.object(btcrpass._engine, "pyopencl", create=True) as opencl:
             opencl.get_platforms.return_value = [platform]
             self.assertEqual(btcrpass.available_backends(wallet), ["cpu", "opencl"])
 
@@ -1386,7 +1386,7 @@ class TestBackendSelection(unittest.TestCase):
         platforms = mock.MagicMock()
         platforms.get_platforms.return_value[0].get_devices.return_value = [
             argparse.Namespace(max_work_group_size=64)]
-        with mock.patch.object(btcrpass, "pyopencl", platforms, create=True), \
+        with mock.patch.object(btcrpass._engine, "pyopencl", platforms, create=True), \
                 mock.patch.object(btcrecover.opencl_helpers, "init_opencl_contexts") as initialize:
             _, batch = btcrpass._configure_backend_probe(wallet, "opencl", args)
         self.assertEqual(batch, 64)
