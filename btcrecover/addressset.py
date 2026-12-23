@@ -751,11 +751,16 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
             address_set.close()
     else:
         from . import addressdb, addressdb_builder
-        if not addresslistfile and not addressdb_builder.import_numpy():
+        if addresslistfile and not addressdb_builder.import_numpy():
+            print("Warning: Cannot import NumPy, so no more than {:,} addresses can be added. It's required for larger "
+                  "address databases, install it via 'pip3 install numpy'"
+                  .format(addressdb_builder.MAX_RECORDS_WITHOUT_NUMPY), file=sys.stderr)
+        elif not addressdb_builder.import_numpy():
             # Check this now instead of failing after spending hours reading block files
             blocks_len = sum(path.getsize(filename) for filename in glob.iglob(path.join(blockdir, "blk*.dat")))
             if blocks_len > MAX_BLOCKS_LEN_WITHOUT_NUMPY:
-                raise ValueError("a blockchain this large requires NumPy (pip install numpy)")
+                raise addressdb_builder.NumPyRequiredError("the block files total {:,} GB, without it the limit is {:,} GB".format(
+                    blocks_len // 1000**3, MAX_BLOCKS_LEN_WITHOUT_NUMPY // 1000**3))
 
         # The new file only replaces any existing one after it's been completely
         # written. Open it early to make sure we can.

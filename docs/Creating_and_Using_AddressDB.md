@@ -45,7 +45,7 @@ It is also possible to tell the AddressDB creation script to start processing at
 
 An AddressDB of 1 GiB or more isn't loaded into RAM. It stays on the disk, and a much smaller filter is loaded instead. The AddressDB is only read to confirm the filter's possible matches. Results are the same as without a filter: matching addresses are never missed, and there are no extra false positives.
 
-This is automatic. The first time that you use an AddressDB, eg: `--addressdb addresses-BTC.db`, its filter is saved in the same folder as `addresses-BTC.db.filter`. This can take several minutes for a full Bitcoin AddressDB, and is faster if NumPy is installed (`pip install numpy`). After that the filter is reused, and it's recreated if the AddressDB changes. If it can't be saved, eg: because the folder is read-only, then the entire AddressDB is loaded into RAM instead.
+This is automatic. The first time that you use an AddressDB, eg: `--addressdb addresses-BTC.db`, its filter is saved in the same folder as `addresses-BTC.db.filter`. This can take several minutes for a full Bitcoin AddressDB, and is faster if NumPy is installed (`pip3 install numpy`). After that the filter is reused, and it's recreated if the AddressDB changes. If it can't be saved, eg: because the folder is read-only, then the entire AddressDB is loaded into RAM instead.
 
 If a filter is stored somewhere else, or has a different name, then include it with the AddressDB:
 
@@ -76,7 +76,7 @@ To convert an existing AddressDB (which can also be a .zip, .gz, .bz2 or .xz fil
 
     python create-address-db.py --convert addresses-BTC.db --dbfilename addresses-BTC-compact.db
 
-Conversion needs very little RAM. It takes a few minutes for a full Bitcoin AddressDB if NumPy is installed (`pip install numpy`), and longer without it. You can also add `--compact` when creating a new AddressDB.
+Conversion needs very little RAM. It takes a few minutes for a full Bitcoin AddressDB if NumPy is installed (`pip3 install numpy`), and longer without it. You can also add `--compact` when creating a new AddressDB.
 
 The size in bytes of a compact AddressDB is about:
 
@@ -143,7 +143,7 @@ And the seed with the number 1 instead of the first word...
 You can find more examples of tests that use the small AddressDBs in the unit tests covered in [test_seeds.py](https://github.com/3rdIteration/btcrecover/blob/master/btcrecover/test/test_seeds.py) , just search for the methods starting with "test_addressdb_" and the parameters will list the addressDB limit, test phrase, derivation path and AddressDB used.
 
 **Steps to Create an AddressDb from the Blockchain Data:**
- 1. You must use a computer with enough space for the full blockchain that you want to process, plus the AddressDB, plus temporary files (roughly 20 to 30 GB for Bitcoin, use `--temp-dir` to save them on a different drive). About 2 GB of free RAM is enough regardless of the size of the blockchain. You must have the 64-bit version of Python and NumPy (`pip install numpy`) installed; NumPy is optional for blockchains smaller than 10 GB.
+ 1. You must use a computer with enough space for the full blockchain that you want to process, plus the AddressDB, plus temporary files (roughly 20 to 30 GB for Bitcoin, use `--temp-dir` to save them on a different drive). About 2 GB of free RAM is enough regardless of the size of the blockchain. You must have the 64-bit version of Python and NumPy (`pip3 install numpy`) installed; NumPy is optional for blockchains smaller than 10 GB.
 
  2. Install a full-node client for your blockchain of choice, such as [Bitcoin Core](https://bitcoincore.org/), [Bitcoin ABC](https://bitcoinabc.org), [Litecoin Core](https://litecoin.org), [Vertcoin](https://vertcoin.org/download-wallet/), [Monacoin Core](https://monacoin.org/). (A lite-client like Electrum, etc, won't work for this...)
 

@@ -53,6 +53,15 @@ REGION_BITS = 20                # the table is written this many (as a power of 
 MERGE_BUCKETS = 16              # this many buckets are merged at a time
 
 
+class NumPyRequiredError(ImportError):
+    """Raised if NumPy isn't installed, and an address database is too large to create without it"""
+
+    def __init__(self, reason):
+        super().__init__(
+            "ERROR: Cannot import NumPy which is required for creating large address databases, "
+            "install it via 'pip3 install numpy' and then try again\n({})".format(reason))
+
+
 def import_numpy():
     try:
         import numpy
@@ -102,7 +111,7 @@ class AddressSetBuilder(object):
         else:
             self._buffer.add(bytes(address[-RECORD_LEN:]))
             if len(self._buffer) > MAX_RECORDS_WITHOUT_NUMPY:
-                raise ValueError("creating an address database this large requires NumPy (pip install numpy)")
+                raise NumPyRequiredError("without it, the limit is {:,} addresses".format(MAX_RECORDS_WITHOUT_NUMPY))
 
     def close(self):
         """Delete all temporary files"""

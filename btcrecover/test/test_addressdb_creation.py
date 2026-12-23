@@ -245,10 +245,10 @@ class TestAddressSetBuilder(CreationTestCase):
         with mock.patch.dict("sys.modules", numpy=None):
             self.write_blocks(0, [create_block("2020-01-01", [p2pkh(b"1" * 20)])])
             with mock.patch("btcrecover.addressset.MAX_BLOCKS_LEN_WITHOUT_NUMPY", 100):
-                with self.assertRaisesRegex(ValueError, "requires NumPy"):
+                with self.assertRaisesRegex(addressdb_builder.NumPyRequiredError, "pip3 install numpy"):
                     self.create()
             with mock.patch.object(addressdb_builder, "MAX_RECORDS_WITHOUT_NUMPY", 2):
-                with self.assertRaisesRegex(ValueError, "requires NumPy"):
+                with self.assertRaisesRegex(addressdb_builder.NumPyRequiredError, "pip3 install numpy"):
                     self.create(addresslistfile=self.write_list("list.txt", ADDRESSES))
 
     def test_compact_and_filter(self):

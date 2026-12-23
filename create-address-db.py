@@ -28,7 +28,7 @@
 
 import compatibility_check
 
-from btcrecover import addressdb, addressset
+from btcrecover import addressdb, addressdb_builder, addressset
 import sys,argparse, atexit
 from os import path
 
@@ -120,5 +120,7 @@ if __name__ == "__main__":
         addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact, temp_dir = args.temp_dir)
     except addressset.AddressSetFullError as e:
         sys.exit("\nNot all addresses were added: {}. Create it again without --update to get a larger one.".format(e))
+    except addressdb_builder.NumPyRequiredError as e:
+        sys.exit("\n{}".format(e))
     except (ValueError, OSError) as e:
         sys.exit("\nAddress database creation failed: {}".format(e))

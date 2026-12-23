@@ -323,7 +323,8 @@ def _write_compact(config, read_table, dbfile, bytes_per_addr=None, filter_for=N
     except ImportError:
         np = None
         if table_len >= 1 << 24:
-            print("notice: NumPy isn't installed, converting a large address database will be slow", file=sys.stderr)
+            print("Warning: Cannot import NumPy, so processing this address database will be much slower, "
+                  "install it via 'pip3 install numpy'", file=sys.stderr)
 
     dbfile.seek(0)
     dbfile.truncate()
