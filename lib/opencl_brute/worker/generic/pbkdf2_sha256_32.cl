@@ -616,7 +616,12 @@ static void sha256_pad_hash_1blk(unsigned int *state, unsigned int *msg,
     const unsigned int overhang = len_bytes - padWord * 4u;
     const unsigned int mask = overhang ? ((0x1u << (8 * overhang)) - 1) : 0u;
     msg[padWord] = (msg[padWord] & mask) | (0x1u << (8 * overhang + 7));
-    for (unsigned int i = padWord + 1; i < 14; i++)
+    // Zero through word 14: the MD length field is a 64-bit big-endian value
+    // in words 14 (high) and 15 (low). word 15 is set below, but word 14 must
+    // be cleared to 0 here -- msg[] is uninitialized private memory in the
+    // caller, so leaving it unwritten yields garbage on runtimes that do not
+    // zero private memory (e.g. PoCL), corrupting the hash.
+    for (unsigned int i = padWord + 1; i < 15; i++)
         msg[i] = 0;
     msg[15] = SWAP((64u + len_bytes) * 8u);
     sha256_compress_block(state, msg);
