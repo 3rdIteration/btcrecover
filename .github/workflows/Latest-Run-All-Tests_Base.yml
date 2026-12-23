@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04] # Test Ubuntu Only
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14'] # Test all supported versions of Python
+        python-version: ['3.11', '3.12', '3.13', '3.14'] # Test all currently-supported versions of Python (3.10 is EOL)
         backend: [coincurve, wallycore, purepython] # Test all three secp256k1 backends
 
     steps:
@@ -35,7 +35,7 @@ jobs:
         grep -viE 'coincurve' requirements.txt > "$RUNNER_TEMP/btcr-reqs.txt"
         pip install -r "$RUNNER_TEMP/btcr-reqs.txt"
         # Per-Python-version coincurve pin (matches available prebuilt wheels):
-        #  3.9 / 3.10 / 3.11 / 3.12 -> either 20 or 21 has a wheel
+        #  3.11 / 3.12 -> either 20 or 21 has a wheel
         #  3.13 -> only 21.0.0 has a wheel
         #  3.14 -> neither has a wheel; the install is allowed to fail and the job
         #          runs on the already-installed wallycore fallback backend.

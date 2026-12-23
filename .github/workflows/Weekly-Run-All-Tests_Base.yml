@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest] # Test all supported operating systems
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14'] # Test all supported versions of Python
+        python-version: ['3.11', '3.12', '3.13', '3.14'] # Test all currently-supported versions of Python (3.10 is EOL)
         backend: [coincurve]
         include:
           # Also exercise the wallycore and pure-python secp256k1 backends on Linux

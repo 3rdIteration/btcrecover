@@ -7,7 +7,7 @@ name = "btcrecover"
 version = "1.13.0"
 description = "Bitcoin wallet password and seed recovery tool"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "GPL-2.0-or-later"
 authors = [
     { name = "Christopher Gurnee" },

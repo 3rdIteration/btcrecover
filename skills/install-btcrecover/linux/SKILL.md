@@ -40,7 +40,7 @@ Never install from piecemeal file downloads; require full repo checkout or zip.
 
 ## Step 2 – Install
 
-> **Use Python 3.13 if you can.** Python 3.10–3.13 ship pre-built `coincurve`
+> **Use Python 3.13 if you can.** Python 3.11–3.13 ship pre-built `coincurve`
 > wheels (fastest backend). Python 3.14+ has no coincurve wheel — see the
 > Windows skill Step 3 / `docs/INSTALL.md` for the `wallycore` fallback.
 

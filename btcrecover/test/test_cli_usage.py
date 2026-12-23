@@ -45,6 +45,26 @@ def can_load_coincurve():
         return False
 
 
+def can_load_protobuf():
+    # Loading a bitcoinj wallet requires the generated protobuf module, which in
+    # turn requires the (optional) protobuf runtime.
+    try:
+        from btcrecover import bitcoinj_pb2  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def can_load_py_crypto_hd_wallet():
+    # solana (and several other HD wallet types) require the optional
+    # py_crypto_hd_wallet module.
+    try:
+        import py_crypto_hd_wallet  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 # ---- known-good fixtures (mirroring test_seeds.py / test_passwords.py) ----
 BIP39_MNEMONIC = ("certain come keen collect slab gauge photo inside "
                   "mechanic deny leader drop")
@@ -131,6 +151,7 @@ class Test01SeedrecoverCli(CliTestBase):
             must_contain=["found"])
 
     @unittest.skipUnless(can_load_coincurve(), "requires coincurve")
+    @unittest.skipUnless(can_load_py_crypto_hd_wallet(), "requires py_crypto_hd_wallet")
     def test_solana_found(self):
         self.run_cli("seedrecover.py", self.base + [
             "--wallet-type", "solana", "--addrs", SOLANA_ADDR,
@@ -200,6 +221,7 @@ class Test02BtcrecoverCli(CliTestBase):
             "--wallet", self.wallet("blockchain-v2.0-wallet.aes.json"),
             "--tokenlist", self.tokenlist_good], must_contain=["found"])
 
+    @unittest.skipUnless(can_load_protobuf(), "requires protobuf")
     def test_bitcoinj_wallet_found(self):
         self.run_cli("btcrecover.py", self.base + [
             "--wallet", self.wallet("bitcoinj-wallet.wallet"),
