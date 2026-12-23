@@ -70,6 +70,7 @@ if __name__ == "__main__":
         test_benchmark_docs,
         test_bip38_backends,
         test_cuda_buffer_reuse,
+        test_opencl_hashes,
         test_passwords,
         test_worker_initialization,
     )
@@ -246,10 +247,10 @@ if __name__ == "__main__":
     results = main(test_passwords, exit=False, buffer= not args.no_buffer).result
     accumulate_results(results)
 
-    print("\n** Testing crypto backends, worker initialization and benchmarks **")
+    print("\n** Testing crypto backends, OpenCL hashes, worker initialization and benchmarks **")
     for test_module in (
-        test_bip38_backends, test_cuda_buffer_reuse, test_worker_initialization,
-        test_benchmark, test_benchmark_docs,
+        test_bip38_backends, test_cuda_buffer_reuse, test_opencl_hashes,
+        test_worker_initialization, test_benchmark, test_benchmark_docs,
     ):
         results = main(test_module, exit=False, buffer=not args.no_buffer).result
         accumulate_results(results)

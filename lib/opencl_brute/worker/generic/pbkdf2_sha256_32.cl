@@ -342,7 +342,7 @@ static void funcName(passTag const unsigned int *pass, int pass_len, hashTag uns
             unsigned int padding=0x80<<(((pass_len+4)-((pass_len+4)/4*4))*8);   \
             int v=mod(pass_len,64);         \
             W[v/4]|=SWAP(padding);          \
-            if ((pass_len&0x3B)!=0x3B)      \
+            if (mod(pass_len,64)<56)        \
             {                               \
                 /* Let's add length */      \
                 W[0x0F]=pass_len*8;         \
@@ -353,7 +353,9 @@ static void funcName(passTag const unsigned int *pass, int pass_len, hashTag uns
         curloop++;                      \
     }                                   \
                             \
-    if (mod(plen,16)==0)    \
+    /* The 0x80 byte and the 8-byte length only fit after up to 55 bytes, so a \
+       last block with 56 to 63 bytes (or a full one) needs another block. */ \
+    if (mod(pass_len,64)==0 || mod(pass_len,64)>=56) \
     {               \
         W[0x0]=0x0; \
         W[0x1]=0x0; \
@@ -371,7 +373,7 @@ static void funcName(passTag const unsigned int *pass, int pass_len, hashTag uns
         W[0xD]=0x0; \
         W[0xE]=0x0; \
         W[0xF]=0x0; \
-        if ((pass_len&0x3B)!=0x3B)  \
+        if (mod(pass_len,64)==0)    \
         {                           \
             word padding=0x80<<(((pass_len+4)-((pass_len+4)/4*4))*8);   \
             W[0]|=SWAP(padding);    \
@@ -617,10 +619,11 @@ static void sha256_pad_hash_1blk(unsigned int *state, unsigned int *msg,
     const unsigned int mask = overhang ? ((0x1u << (8 * overhang)) - 1) : 0u;
     msg[padWord] = (msg[padWord] & mask) | (0x1u << (8 * overhang + 7));
     // Zero through word 14: the MD length field is a 64-bit big-endian value
-    // in words 14 (high) and 15 (low). word 15 is set below, but word 14 must
-    // be cleared to 0 here -- msg[] is uninitialized private memory in the
-    // caller, so leaving it unwritten yields garbage on runtimes that do not
-    // zero private memory (e.g. PoCL), corrupting the hash.
+    // in words 14 (high) and 15 (low). Word 15 is set below, but word 14 must
+    // be cleared here, because msg[] is uninitialized private memory in the
+    // caller. Leaving it out gives wrong hashes on real GPUs as well as PoCL:
+    // for every password on an AMD integrated GPU, and for passwords of 57 to
+    // 64 bytes on an NVIDIA RTX 5090.
     for (unsigned int i = padWord + 1; i < 15; i++)
         msg[i] = 0;
     msg[15] = SWAP((64u + len_bytes) * 8u);

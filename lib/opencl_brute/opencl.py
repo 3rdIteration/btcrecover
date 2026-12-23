@@ -982,10 +982,13 @@ class opencl_algos:
                 self.max_out_bytes = bufStructs.specifySHA1(128, saltlen, dklen)
                 prg = self.opencl_ctx.compile(bufStructs, "sha1.cl", "pbkdf2.cl")
         elif rtype == "sha256":
-            if saltlen <= 64 and dklen <= 64:
+            # pbkdf2_sha256_32.cl has a fixed 32-byte salt buffer, so longer salts
+            # (e.g. a WarpWallet email address) need the generic kernel.
+            use_fast_kernel = saltlen <= 32 and dklen <= 64
+            if use_fast_kernel:
                 dklen = 64
             self.max_out_bytes = bufStructs.specifySHA2(256, 128, saltlen, dklen)
-            if saltlen <= 64 and dklen <= 64:
+            if use_fast_kernel:
                 prg = self.opencl_ctx.compile(bufStructs, "pbkdf2_sha256_32.cl", None)
             else:
                 prg = self.opencl_ctx.compile(bufStructs, "sha256.cl", "pbkdf2.cl")
