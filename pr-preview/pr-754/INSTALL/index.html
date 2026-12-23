@@ -2730,8 +2730,8 @@
 <p>Just download the latest version from <a href="https://github.com/3rdIteration/btcrecover/archive/master.zip">https://github.com/3rdIteration/btcrecover/archive/master.zip</a> and unzip it to a location of your choice. There’s no installation procedure for <em>btcrecover</em> itself, however there are additional requirements below depending on your operating system and the wallet type you’re trying to recover.</p>
 <p>You can also use Git (If you have it installed) to do this with the command <code>git clone https://github.com/3rdIteration/btcrecover/</code></p>
 <h2 id="2-install-python">2) Install Python</h2>
-<p><strong>Note:</strong> Only Python 3.10 and later are officially supported... BTCRecover is automatically tested with all supported Python versions (3.10, 3.11, 3.12, 3.13, 3.14) on all supported environments (Windows, Linux, Mac), so you can be sure that both BTCRecover and all required packages will work correctly. Some features of BTCRecover may work on earlier versions of Python, your best bet is to use run-all-tests.py to see what works and what doesn't...</p>
-<p><strong>Recommended Python version: 3.13.</strong> On Python 3.10–3.13, <code>coincurve</code>
+<p><strong>Note:</strong> Only Python 3.11 and later are officially supported (Python 3.10 reached end-of-life in October 2026)... BTCRecover is automatically tested with all supported Python versions (3.11, 3.12, 3.13, 3.14) on all supported environments (Windows, Linux, Mac), so you can be sure that both BTCRecover and all required packages will work correctly. Some features of BTCRecover may work on earlier versions of Python, your best bet is to use run-all-tests.py to see what works and what doesn't...</p>
+<p><strong>Recommended Python version: 3.13.</strong> On Python 3.11–3.13, <code>coincurve</code>
 ships pre-built wheels, so the default <code>pip install -r requirements.txt</code>
 "just works" with the fastest secp256k1 backend. Python 3.14 (and any future
 3.15) currently has <strong>no</strong> <code>coincurve</code> wheel, so the default install cannot use
@@ -2845,7 +2845,7 @@ building it from source currently fails for both available releases:</p>
 <li><strong>coincurve 20</strong> fails with <code>ERROR: Use build.verbose instead of cmake.verbose for scikit-build-core &gt;= 0.10</code>.</li>
 </ul>
 <p>Pre-built wheels exist only up to Python 3.13 (coincurve 21) / 3.12 (coincurve 20)
-on Windows, macOS, and Linux, so most desktop users on Python 3.10–3.13 are
+on Windows, macOS, and Linux, so most desktop users on Python 3.11–3.13 are
 unaffected. If you are on <strong>Python 3.14</strong> (or any platform without a pre-built
 wheel), coincurve cannot be installed at all right now.</p>
 <p>Because BTCRecover now uses a pluggable secp256k1 backend, this is not fatal:
