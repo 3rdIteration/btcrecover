@@ -2723,7 +2723,7 @@
 <p><code>1 entire sniff tired miracle solve shadow scatter hello never tank side sight isolate sister uniform advice pen praise soap lizard festival connect baby</code></p>
 <p>You can find more examples of tests that use the small AddressDBs in the unit tests covered in <a href="https://github.com/3rdIteration/btcrecover/blob/master/btcrecover/test/test_seeds.py">test_seeds.py</a> , just search for the methods starting with "test_addressdb_" and the parameters will list the addressDB limit, test phrase, derivation path and AddressDB used.</p>
 <p><strong>Steps to Create an AddressDb from the Blockchain Data:</strong>
- 1. You must use a computer with enough space for the full blockchain that you want to process, plus the AddressDB, plus temporary files (roughly 20 to 30 GB for Bitcoin, use <code>--temp-dir</code> to save them on a different drive). About 2 GB of free RAM is enough regardless of the size of the blockchain. You must have the 64-bit version of Python and NumPy (<code>pip3 install numpy</code>) installed; NumPy is optional for blockchains smaller than 10 GB.</p>
+ 1. You must use a computer with enough space for the full blockchain that you want to process, plus the AddressDB, plus temporary files (about 20 GB for Bitcoin, use <code>--temp-dir</code> to save them on a different drive). About 3 GB of free RAM is enough regardless of the size of the blockchain. You must have the 64-bit version of Python and NumPy (<code>pip3 install numpy</code>) installed; NumPy is optional for blockchains smaller than 10 GB.</p>
 <ol>
 <li>
 <p>Install a full-node client for your blockchain of choice, such as <a href="https://bitcoincore.org/">Bitcoin Core</a>, <a href="https://bitcoinabc.org">Bitcoin ABC</a>, <a href="https://litecoin.org">Litecoin Core</a>, <a href="https://vertcoin.org/download-wallet/">Vertcoin</a>, <a href="https://monacoin.org/">Monacoin Core</a>. (A lite-client like Electrum, etc, won't work for this...)</p>
@@ -2735,7 +2735,7 @@
 <p>Once your full-node client is synced, close the full-node client software.</p>
 </li>
 <li>
-<p>(On OS X, rename the <code>create-address-db.py</code> script file to <code>create-address-db.command</code>.) Double-click on the <code>create-address-db.py</code> script (in the same folder as <code>seedrecover.py</code>) to build the address database using the fully-synced blockchain (it will be saved into the same directory as <code>create-address-db.py</code> with the name <code>addresses.db</code>) . This takes several hours for a full Bitcoin blockchain.</p>
+<p>(On OS X, rename the <code>create-address-db.py</code> script file to <code>create-address-db.command</code>.) Double-click on the <code>create-address-db.py</code> script (in the same folder as <code>seedrecover.py</code>) to build the address database using the fully-synced blockchain (it will be saved into the same directory as <code>create-address-db.py</code> with the name <code>addresses.db</code>) . This takes about an hour for a full Bitcoin blockchain on a fast computer, even if it's on an HDD (as long as the AddressDB and temporary files are on an SSD).</p>
 </li>
 <li>
 <p>Follow the steps listed in the <a href="../Seedrecover_Quick_Start_Guide/#running-seedrecoverpy">Running <em>seedrecover.py</em></a> section, except that when you get to the address entry window in step 4, click <code>Cancel</code>.</p>
