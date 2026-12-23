@@ -36,6 +36,11 @@ slot takes up 1 bit instead of 8 bytes:
 A lookup finds its position using the index, and then compares against exactly
 the same entries that a lookup in the standard table would have. Results are
 therefore identical, including the (negligible) chance of a false positive.
+
+A filter is a compact database which stores too little of each address to be
+used by itself, but which needs much less RAM. It's saved alongside a full
+database, which then stays on disk and is only read to confirm the filter's
+occasional false positives (see :class:`FilteredAddressSet`).
 """
 
 import argparse
@@ -43,6 +48,7 @@ import ast
 import atexit
 import bz2
 import gzip
+import hashlib
 import lzma
 import mmap
 import os
@@ -57,9 +63,7 @@ RANK_LEN = 8            # length in bytes of the count at the start of an index 
 BLOCK_LEN = RANK_LEN + BLOCK_SLOTS // 8
 CHUNK_SLOTS = BLOCK_SLOTS * 2048  # slots which are converted at a time
 
-# Below this, false positives become likely enough to disrupt long searches
-MIN_BYTES_PER_ADDR = 5
-MAX_BYTES_PER_ADDR = 8
+FILTER_SUFFIX = ".filter"  # appended to the full database's file name
 
 if hasattr(int, "bit_count"):  # Python 3.10+
     _popcount = int.bit_count
@@ -75,16 +79,23 @@ def _index_len(table_len):
 class CompactAddressSet(object):
     """A read-only equivalent of AddressSet requiring less RAM and disk space"""
 
-    def __init__(self, dbfile, preload=True):
+    def __init__(self, dbfile, preload=True, is_filter=False):
         """
         :param dbfile: an open file object positioned at the start of the file;
                        it is closed before returning
         :param preload: True to read the entire file into the OS's cache
+        :param is_filter: whether the file must be a filter, or mustn't be one
         """
         with dbfile:
             config = _read_header(dbfile)
             if config["version"] != COMPACT_VERSION:
                 raise ValueError("not a compact address database")
+            self.filter_for = config.get("filter_for")
+            if is_filter and not self.filter_for:
+                raise ValueError("'{}' is not an address database filter".format(dbfile.name))
+            if self.filter_for and not is_filter:
+                raise ValueError("'{}' is only a filter, specify its full address database instead"
+                                 .format(dbfile.name))
             self._table_len = config["table_len"]
             self._bytes_per_addr = config["bytes_per_addr"]
             self._hash_bytes = config["hash_bytes"]
@@ -106,10 +117,10 @@ class CompactAddressSet(object):
 
     # mmaps can't be pickled, instead the file is reopened when unpickled
     def __getstate__(self):
-        return {"dbfilename": self._dbfilename}
+        return {"dbfilename": self._dbfilename, "is_filter": bool(self.filter_for)}
 
     def __setstate__(self, state):
-        self.__init__(open(state["dbfilename"], "rb"), preload=False)
+        self.__init__(open(state["dbfilename"], "rb"), preload=False, is_filter=state["is_filter"])
 
     def __len__(self):
         return self._len
@@ -178,6 +189,24 @@ class CompactAddressSet(object):
         if self._temp_owner_pid == os.getpid():
             atexit.unregister(self.close)
             _remove_quietly(self._dbfilename)
+
+
+class FilteredAddressSet(object):
+    """A full address set which is left on disk, plus a filter for it which is in RAM"""
+
+    def __init__(self, address_filter, full_set):
+        self._filter = address_filter
+        self._full_set = full_set
+
+    def __len__(self):
+        return len(self._full_set)
+
+    def __contains__(self, address):
+        return address in self._filter and address in self._full_set
+
+    def close(self):
+        self._filter.close()
+        self._full_set.close()
 
 
 class MultiAddressSet(object):
@@ -271,13 +300,14 @@ def _pack_chunk(chunk, old_size, new_size, rank):
     return b"".join(blocks), b"".join(entries), rank
 
 
-def _write_compact(config, read_table, dbfile, bytes_per_addr=None):
+def _write_compact(config, read_table, dbfile, bytes_per_addr=None, filter_for=None):
     """Write a compact database given a standard one
 
     :param config: the header of the standard database
     :param read_table: called with a length, returns the next that many bytes of the hash table
     :param dbfile: a seekable file open for writing in binary mode, which is overwritten
     :param bytes_per_addr: how much of each address to store (default: the same as the source)
+    :param filter_for: if creating a filter, the fingerprint of the full database
     :return: the count of addresses written
     """
     from .addressset import AddressSet
@@ -316,21 +346,24 @@ def _write_compact(config, read_table, dbfile, bytes_per_addr=None):
               .format(config["_len"], address_count), file=sys.stderr)
 
     # The header is written last so that an interrupted conversion can't be loaded
-    header = AddressSet.MAGIC + repr({
+    new_config = {
         "version": COMPACT_VERSION,
         "table_len": table_len,
         "bytes_per_addr": new_size,
         "hash_bytes": config["_hash_bytes"],
         "len": address_count,
         "last_filenum": config["last_filenum"],
-    }).encode() + b"\r\n"
+    }
+    if filter_for:
+        new_config["filter_for"] = filter_for
+    header = AddressSet.MAGIC + repr(new_config).encode() + b"\r\n"
     dbfile.seek(0)
     dbfile.write(header.ljust(AddressSet.HEADER_LEN, b"\0"))
     dbfile.flush()
     return address_count
 
 
-def write_compact(address_set, dbfile, bytes_per_addr=None):
+def write_compact(address_set, dbfile):
     """Save an AddressSet to an open file in the compact format"""
     pos = 0
 
@@ -339,7 +372,7 @@ def write_compact(address_set, dbfile, bytes_per_addr=None):
         pos += length
         return bytes(address_set._data[pos - length: pos])
 
-    return _write_compact(address_set.__dict__, read_table, dbfile, bytes_per_addr)
+    return _write_compact(address_set.__dict__, read_table, dbfile)
 
 
 def _open_decompressed(filename):
@@ -366,7 +399,56 @@ def _open_decompressed(filename):
     return open(filename, "rb"), False
 
 
-def convert_to_compact(source_filename, dest_filename, bytes_per_addr=None):
+def _fingerprint(filename):
+    # Hashing an entire database would take too long each time it's loaded. The header
+    # includes the count of addresses, so it changes whenever any are added; the samples
+    # tell apart databases which merely happen to have the same count.
+    from .addressset import AddressSet
+    sample_count, sample_len = 64, 4096
+    size = os.path.getsize(filename)
+    digest = hashlib.sha256(str(size).encode())
+    with open(filename, "rb") as dbfile:
+        digest.update(dbfile.read(AddressSet.HEADER_LEN))
+        for i in range(sample_count):
+            dbfile.seek(AddressSet.HEADER_LEN + (size - AddressSet.HEADER_LEN) * i // sample_count)
+            digest.update(dbfile.read(sample_len))
+    return digest.hexdigest()
+
+
+def create_filter(filename, bytes_per_addr):
+    """Create (or replace) the filter for a standard address database
+
+    :return: the resulting CompactAddressSet
+    """
+    source, is_compressed = _open_decompressed(filename)
+    source.close()
+    if is_compressed:
+        raise ValueError("'{}' must be decompressed first".format(filename))
+    return convert_to_compact(filename, filename + FILTER_SUFFIX, bytes_per_addr, _fingerprint(filename))
+
+
+def remove_filter(filename):
+    """Delete the filter (if any) for an address database which is about to be modified"""
+    if os.path.exists(filename + FILTER_SUFFIX):
+        os.remove(filename + FILTER_SUFFIX)
+        print("Removed the outdated filter '{}', use --make-filter to create a new one"
+              .format(filename + FILTER_SUFFIX))
+
+
+def _load_filtered(filename):
+    from .addressset import AddressSet
+    filter_filename = filename + FILTER_SUFFIX
+    address_filter = CompactAddressSet(open(filter_filename, "rb"), is_filter=True)
+    if address_filter.filter_for != _fingerprint(filename):
+        address_filter.close()
+        # Using it regardless could cause addresses to be silently missed
+        sys.exit("'{}' doesn't match its address database, which must have changed since; either recreate it "
+                 "with create-address-db.py --make-filter, or delete it".format(filter_filename))
+    print("Using filter", filter_filename)
+    return FilteredAddressSet(address_filter, AddressSet.fromfile(open(filename, "rb"), preload=False))
+
+
+def convert_to_compact(source_filename, dest_filename, bytes_per_addr=None, filter_for=None):
     """Convert a standard address database, which may be compressed, to the compact format
 
     :return: the resulting CompactAddressSet
@@ -381,13 +463,14 @@ def convert_to_compact(source_filename, dest_filename, bytes_per_addr=None):
             if config["version"] == COMPACT_VERSION:
                 raise ValueError("'{}' is already a compact address database".format(source_filename))
             with open(temp_filename, "wb") as dest:
-                _write_compact(config, lambda length: _read_exactly(source, length), dest, bytes_per_addr)
+                _write_compact(config, lambda length: _read_exactly(source, length), dest,
+                               bytes_per_addr, filter_for)
             source.read(1)  # reaching the end makes a decompressor verify its checksum
         os.replace(temp_filename, dest_filename)
     except BaseException:
         _remove_quietly(temp_filename)
         raise
-    return CompactAddressSet(open(dest_filename, "rb"), preload=False)
+    return CompactAddressSet(open(dest_filename, "rb"), preload=False, is_filter=bool(filter_for))
 
 
 def _load_compressed(source, filename):
@@ -446,6 +529,9 @@ def load_address_dbs(filenames):
         if is_compressed:
             with source:
                 address_set = _load_compressed(source, filename)
+        elif os.path.exists(os.fspath(filename) + FILTER_SUFFIX):
+            source.close()
+            address_set = _load_filtered(os.fspath(filename))
         else:
             address_set = AddressSet.fromfile(source)
         address_sets.append(address_set)

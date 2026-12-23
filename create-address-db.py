@@ -56,7 +56,8 @@ if __name__ == "__main__":
     parser.add_argument("--forcegzip", action="store_true", help="Treat input list files as gzip'd files regardless of their extension")
     parser.add_argument("--compact", action="store_true", help="save the new database in the compact format, which needs less RAM and disk space to use, but can't be updated later")
     parser.add_argument("--convert", metavar="FILE", help="instead of creating a new database, convert this existing one (which may be a .zip, .gz, .bz2 or .xz file) to the compact format, saving it to --dbfilename")
-    parser.add_argument("--bytes-per-addr", type=int, choices=range(addressdb.MIN_BYTES_PER_ADDR, addressdb.MAX_BYTES_PER_ADDR + 1), help="how much of each address to store in a compact database; each byte less saves space, but makes false positives 256 times as likely (default: 8, or the same as the database being converted)")
+    parser.add_argument("--make-filter", metavar="FILE", help="instead of creating a new database, create a filter for this existing one, saving it alongside with .filter appended to its name; the database then stays on disk when it's used, and only the much smaller filter needs to fit in RAM")
+    parser.add_argument("--filter-bytes", type=int, choices=range(1, 5), default=3, help="how much of each address to store in the filter; more needs more RAM, less causes more frequent reads of the database (default: %(default)s)")
 
 
     # Optional bash tab completion support
@@ -70,11 +71,24 @@ if __name__ == "__main__":
 
     if args.update and (args.compact or args.convert):
         parser.error("compact databases can't be updated; instead --update a standard database, and then --convert it")
-    if args.bytes_per_addr and not (args.compact or args.convert):
-        parser.error("--bytes-per-addr requires either --compact or --convert")
+    if args.make_filter and (args.update or args.compact or args.convert):
+        parser.error("--make-filter can't be combined with --update, --compact or --convert")
 
     if not args.no_pause:
         atexit.register(lambda: input("\nPress Enter to exit ..."))
+
+    if args.make_filter:
+        print("Creating address database filter ...")
+        try:
+            address_filter = addressdb.create_filter(args.make_filter, args.filter_bytes)
+        except (OSError, ValueError) as e:
+            sys.exit("Creating the filter failed: {}".format(e))
+        print("Created {}, which needs {:,} MiB of RAM".format(
+            args.make_filter + addressdb.FILTER_SUFFIX,
+            (path.getsize(args.make_filter + addressdb.FILTER_SUFFIX) >> 20) + 1))
+        print("About 1 in {:,.0f} addresses checked will require reading the database from disk".format(
+            1 / max(address_filter.false_positive_rate(), 1e-18)))
+        sys.exit(0)
 
     if not args.update and not args.force and path.exists(args.dbfilename):
         sys.exit("Address database file already exists (use --update to update or --force to overwrite)")
@@ -82,12 +96,11 @@ if __name__ == "__main__":
     if args.convert:
         print("Converting address database ...")
         try:
-            address_set = addressdb.convert_to_compact(args.convert, args.dbfilename, args.bytes_per_addr)
+            address_set = addressdb.convert_to_compact(args.convert, args.dbfilename)
         except (OSError, EOFError, ValueError) as e:
             sys.exit("Conversion failed: {}".format(e))
         print("Converted {:,} addresses, {} is now {:,} bytes".format(
             len(address_set), args.dbfilename, path.getsize(args.dbfilename)))
-        print("Chance of a false positive per address checked: about {:.1g}".format(address_set.false_positive_rate()))
         sys.exit(0)
 
     if args.datadir:
@@ -102,4 +115,4 @@ if __name__ == "__main__":
         sys.exit("Can't automatically determine Bitcoin data directory (use --datadir)")
     blockdir = path.join(blockdir, "blocks")
 
-    addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact, bytes_per_addr = args.bytes_per_addr)
+    addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact)

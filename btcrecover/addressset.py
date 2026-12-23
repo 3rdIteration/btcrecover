@@ -402,7 +402,7 @@ _P2SH_PREFIX = b"\xa9\x14"
 _P2WPKH_PREFIX = b"\x00\x14"
 _P2TR_PREFIX = b"\x51\x20"
 
-def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = 0, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False, bytes_per_addr = None):
+def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = 0, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False):
     """Creates an AddressSet database and saves it to a file
 
     :param dbfilename: the file name where the database is saved (overwriting it)
@@ -415,8 +415,6 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
     :type progress_bar: bool
     :param compact: True to save in the smaller compact format, see addressdb.py
     :type compact: bool
-    :param bytes_per_addr: the number of bytes of each address to store in a compact database
-    :type bytes_per_addr: int
     """
 
     if multiFile:
@@ -429,6 +427,8 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
         exit()
 
     if update:
+        from .addressdb import remove_filter
+        remove_filter(dbfilename)
         print("Loading address database ...")
         address_set   = AddressSet.fromfile(open(dbfilename, "r+b"), mmap_access=mmap.ACCESS_WRITE)
         first_filenum = address_set.last_filenum
@@ -719,7 +719,7 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
         dbfile.truncate(0)
         if compact:
             from .addressdb import write_compact
-            write_compact(address_set, dbfile, bytes_per_addr)
+            write_compact(address_set, dbfile)
         else:
             address_set.tofile(dbfile)
         dbfile.close()

@@ -6,6 +6,7 @@ import contextlib
 import gzip
 import io
 import lzma
+import mmap
 import os
 import pickle
 import random
@@ -15,7 +16,7 @@ import zipfile
 from unittest import mock
 
 from btcrecover import addressdb, btcrseed
-from btcrecover.addressset import AddressSet
+from btcrecover.addressset import AddressSet, create_address_db
 
 TEST_DBS = os.path.join(os.path.dirname(__file__), "test-addressdbs")
 
@@ -145,6 +146,66 @@ class TestCompactAddressSet(AddressDBTestCase):
         with self.assertRaisesRegex(ValueError, "incomplete"):
             self.convert(source)
         self.assertEqual(sorted(os.listdir(self.temp_dir)), ["extracted", "standard.db"])
+
+
+class TestFilter(AddressDBTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.addresses = self.random_addresses(3000)
+        self.source = self.create_db("standard.db", 4096, self.addresses)
+
+    def test_filter(self):
+        for bytes_per_addr in (1, 2, 3, 4):
+            with self.subTest(bytes_per_addr=bytes_per_addr):
+                address_filter = addressdb.create_filter(self.source, bytes_per_addr)
+                self.addCleanup(address_filter.close)
+                address_set = self.load(self.source)
+                self.assertIsInstance(address_set, addressdb.FilteredAddressSet)
+                self.assertEqual(len(address_set), 3000)
+                unpickled = pickle.loads(pickle.dumps(address_set))
+                self.addCleanup(unpickled.close)
+                for address in self.addresses:
+                    self.assertIn(address, address_set)
+                    self.assertIn(address, unpickled)
+                others = self.random_addresses(5000)
+                false_positives = sum(address in address_filter for address in others)
+                if bytes_per_addr == 1:  # expected to be about 140
+                    self.assertGreater(false_positives, 20)
+                for address in others:
+                    self.assertNotIn(address, address_set)
+                unpickled.close()
+                address_set.close()
+                address_filter.close()
+
+    def test_outdated(self):
+        addressdb.create_filter(self.source, 3).close()
+        address_set = AddressSet.fromfile(open(self.source, "r+b"), mmap_access=mmap.ACCESS_WRITE)
+        address_set.add(self.random_addresses(1)[0])
+        address_set.close()
+        with self.assertRaisesRegex(SystemExit, "doesn't match"):
+            self.load(self.source)
+
+    def test_replaced_by_same_size(self):
+        addressdb.create_filter(self.source, 3).close()
+        self.create_db("standard.db", 4096, self.random_addresses(3000))
+        with self.assertRaisesRegex(SystemExit, "doesn't match"):
+            self.load(self.source)
+
+    def test_removed_when_updating(self):
+        addressdb.create_filter(self.source, 3).close()
+        address = "1BQLm936mZ3VktjuuoN27dEYcUFWSqXfYh"
+        with open(self.path("list.txt"), "w") as list_file:
+            list_file.write(address + "\n")
+        create_address_db(self.source, "", 12, update=True, progress_bar=False,
+                          addresslistfile=self.path("list.txt"))
+        self.assertFalse(os.path.exists(self.source + ".filter"))
+        self.assertIn(btcrseed.WalletBase._addresses_to_hash160s([address]).pop(), self.load(self.source))
+
+    def test_filter_used_as_database(self):
+        addressdb.create_filter(self.source, 3).close()
+        with self.assertRaisesRegex(ValueError, "only a filter"):
+            self.load(self.source + ".filter")
 
 
 class TestLoadAddressDBs(AddressDBTestCase):
