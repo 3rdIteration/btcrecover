@@ -2730,18 +2730,40 @@
 <p>Just download the latest version from <a href="https://github.com/3rdIteration/btcrecover/archive/master.zip">https://github.com/3rdIteration/btcrecover/archive/master.zip</a> and unzip it to a location of your choice. There’s no installation procedure for <em>btcrecover</em> itself, however there are additional requirements below depending on your operating system and the wallet type you’re trying to recover.</p>
 <p>You can also use Git (If you have it installed) to do this with the command <code>git clone https://github.com/3rdIteration/btcrecover/</code></p>
 <h2 id="2-install-python">2) Install Python</h2>
-<p><strong>Note:</strong> Only Python 3.11 and later are officially supported (Python 3.10 reached end-of-life in October 2026)... BTCRecover is automatically tested with all supported Python versions (3.11, 3.12, 3.13, 3.14) on all supported environments (Windows, Linux, Mac), so you can be sure that both BTCRecover and all required packages will work correctly. Some features of BTCRecover may work on earlier versions of Python, your best bet is to use run-all-tests.py to see what works and what doesn't...</p>
-<p><strong>Recommended Python version: 3.13.</strong> On Python 3.11–3.13, <code>coincurve</code>
-ships pre-built wheels, so the default <code>pip install -r requirements.txt</code>
-"just works" with the fastest secp256k1 backend. Python 3.14 (and any future
-3.15) currently has <strong>no</strong> <code>coincurve</code> wheel, so the default install cannot use
-coincurve there — see <a href="#python-314-and-coincurve">Python 3.14 and coincurve</a>.
-If you are on 3.14/3.15, install <code>wallycore</code> (or rely on the pure-Python
-fallback) and expect the HD-wallet packages in <code>requirements-full.txt</code> to be
-unavailable until coincurve publishes a wheel for that version.</p>
+<p><strong>Note:</strong> Only Python 3.11 and later are officially supported (Python 3.10 reached end-of-life in October 2026)... BTCRecover is automatically tested with all supported Python versions (3.11, 3.12, 3.13, 3.14, 3.15) on Linux and most of them on Windows. On MacOS it is tested with Python 3.13 (recommended) and with the version that Homebrew currently installs by default. Some features of BTCRecover may work on earlier versions of Python, your best bet is to use run-all-tests.py to see what works and what doesn't...</p>
+<p><strong>Recommended Python version: 3.13.</strong> It is the newest version where every package
+installs, so you get the fastest secp256k1 backend and support for every wallet type.</p>
+<table>
+<thead>
+<tr>
+<th>Python</th>
+<th>secp256k1 backend</th>
+<th><code>requirements-full.txt</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.11 – 3.13</td>
+<td><code>coincurve</code> (fast)</td>
+<td>Everything</td>
+</tr>
+<tr>
+<td>3.14</td>
+<td><code>wallycore</code> (about as fast)</td>
+<td>Skips <code>bip-utils</code>, <code>py_crypto_hd_wallet</code>, <code>slip10</code> and <code>stellar_sdk</code></td>
+</tr>
+<tr>
+<td>3.15</td>
+<td>Pure Python (around 100× slower for public-key derivation)</td>
+<td>Same as 3.14</td>
+</tr>
+</tbody>
+</table>
+<p>The gaps are because some packages don't have pre-built wheels for the newest Python
+versions yet. See <a href="#python-314-and-coincurve">Python 3.14 and coincurve</a>.</p>
 <h3 id="windows">Windows</h3>
 <p>Video Demo of Installing BTCRecover in Windows: <a href="https://youtu.be/JveLyJqEgLk">https://youtu.be/JveLyJqEgLk</a></p>
-<p>Install Python via the Windows Store.</p>
+<p>Install Python 3.13 via the Windows Store.</p>
 <p><strong>Note for Large Multi-CPU Systems:</strong> Windows limits the number of possible threads to 64. If your system has more logical/physical cores than this, your best bet is to run the tool in Linux. (Ubuntu is an easy place to start)</p>
 <h3 id="linux">Linux</h3>
 <p>Video Demo of Installing BTCRecover in Ubuntu Live USB: <a href="https://youtu.be/Met3NbxcZTU">https://youtu.be/Met3NbxcZTU</a></p>
@@ -2812,7 +2834,7 @@ public-key derivation (see <a href="#secp256k1-backends-coincurve-wallycore-pure
 <p>For more information, see the relevant issue on the OpenSSL Github repository: <a href="https://github.com/openssl/openssl/issues/16994">https://github.com/openssl/openssl/issues/16994</a></p>
 <h3 id="macos">MacOS</h3>
 <p>Video Demo of Installing BTCRecover in MacOS: <a href="https://youtu.be/PMxkf4VYnkk">https://youtu.be/PMxkf4VYnkk</a></p>
-<p>MacOS doesn't ship with Python3 and if you run Python3 on a stock install, will install the dev tools and a very old version of Python3... Rather than use that, we will use a current version of Python installed via Brew.</p>
+<p>MacOS doesn't ship with Python3 and if you run Python3 on a stock install, will install the dev tools and a very old version of Python3... Rather than use that, we will use Python 3.13 installed via Brew. These exact steps are run as part of BTCRecover's automatic tests.</p>
 <p>1) <a href="https://brew.sh">Install brew via instructions at brew.sh</a></p>
 <p>The Install command is:  </p>
 <div class="highlight"><pre><span></span><code>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
@@ -2820,15 +2842,18 @@ public-key derivation (see <a href="#secp256k1-backends-coincurve-wallycore-pure
 <p><strong>Then after that has completed, follow the "next steps" instructions too.</strong></p>
 <div class="highlight"><pre><span></span><code>source ~/.zshrc
 </code></pre></div>
-<p>2) <a href="https://ofek.dev/coincurve/install/">Install Coincurve and Wallycore build requirements</a> </p>
+<p>2) Install Python 3.13</p>
 <p>The Install command is:</p>
-<div class="highlight"><pre><span></span><code>brew install autoconf automake libffi libtool pkg-config python python-tk swig gsed
+<div class="highlight"><pre><span></span><code>brew install python@3.13 python-tk@3.13
 </code></pre></div>
-<p>3) Install Rust (Optional, but needed for requirements-full modules)</p>
-<p>The Install command is:</p>
-<div class="highlight"><pre><span></span><code>curl https://sh.rustup.rs -sSf | sh
+<p><strong>Don't use plain <code>brew install python</code>.</strong> That installs the newest version of Python, which several of the packages BTCRecover uses don't support yet. (See the table above)</p>
+<p>3) Create a virtual environment</p>
+<p>From inside the BTCRecover folder, run:</p>
+<div class="highlight"><pre><span></span><code>python3.13 -m venv venv
+source venv/bin/activate
 </code></pre></div>
-<p><strong>If you install rust, close the current terminal window and open a new one before continuing with the process.</strong></p>
+<p>This keeps BTCRecover's packages separate from everything else on your Mac, and makes sure that the <code>python3</code> and <code>pip3</code> commands in the rest of this guide use Python 3.13. <strong>Run the second command again each time you open a new terminal window.</strong></p>
+<p>A few of the packages in <code>requirements-full.txt</code> are compiled during installation. This uses Apple's Command Line Tools, which are installed along with Homebrew.</p>
 <h2 id="3-install-requirements-via-python-pip">3) Install requirements via Python Pip</h2>
 <p>Once both Python3 and PIP have been installed, you can install the requirements for BTCRecover.</p>
 <h3 id="essential-requirements">Essential Requirements</h3>
@@ -2838,7 +2863,7 @@ public-key derivation (see <a href="#secp256k1-backends-coincurve-wallycore-pure
 <p>If when run this command, you get an error message similar to <strong>error: externally-managed-environment</strong> then you need to add an additional argument <code>--break-system-packages</code> to the above command. (So the command will be <code>pip3 install -r requirements.txt --break-system-packages</code>) </p>
 <p>Note: If you use Python for other things beyond BTCRecover, then the <code>--break-system-packages</code> could cause other issues, but in such situations, managing your python virtual environments for your specific system is beyond the scope of this documentation.</p>
 <h4 id="python-314-and-coincurve">Python 3.14 and coincurve</h4>
-<p><strong>coincurve does not currently ship pre-built wheels for Python 3.14</strong>, and
+<p><strong>coincurve does not currently ship pre-built wheels for Python 3.14 or later</strong>, and
 building it from source currently fails for both available releases:</p>
 <ul>
 <li><strong>coincurve 21</strong> fails with <code>RuntimeError: Expected exactly one LICENSE file in cffi distribution, got 0</code>.</li>
@@ -2846,30 +2871,24 @@ building it from source currently fails for both available releases:</p>
 </ul>
 <p>Pre-built wheels exist only up to Python 3.13 (coincurve 21) / 3.12 (coincurve 20)
 on Windows, macOS, and Linux, so most desktop users on Python 3.11–3.13 are
-unaffected. If you are on <strong>Python 3.14</strong> (or any platform without a pre-built
+unaffected. If you are on <strong>Python 3.14 or later</strong> (or any platform without a pre-built
 wheel), coincurve cannot be installed at all right now.</p>
 <p>Because BTCRecover now uses a pluggable secp256k1 backend, this is not fatal:
-if you install <strong>wallycore</strong> (<code>pip3 install wallycore</code>, already part of
-<code>requirements-full.txt</code> and the base <code>requirements.txt</code>), BTCRecover will
+on Python 3.14, <code>requirements.txt</code> installs <strong>wallycore</strong> and BTCRecover will
 automatically use it instead of coincurve and run at full C-accelerated speed.
+<strong>On Python 3.15 there is no pre-built wallycore wheel either</strong>, so it is skipped.
 If neither coincurve nor wallycore can be installed, BTCRecover falls back to
 the bundled pure-Python implementation (with a startup warning) — correct, but
 around 100× slower for public-key derivation. You can force a backend with the
 <code>BTCR_BACKEND</code> environment variable (see
 <a href="#secp256k1-backends-coincurve-wallycore-pure-python">secp256k1 Backends</a>).</p>
-<p><strong>Caveat for <code>requirements-full.txt</code> on Python 3.14:</strong> the HD-wallet packages
-<code>bip-utils</code> (and the packages that depend on it — <code>py_crypto_hd_wallet</code>,
-<code>slip10</code>, <code>stellar_sdk</code>) hard-require <code>coincurve</code>, which cannot be installed on
-3.14. So <code>pip install -r requirements-full.txt</code> will fail on Python 3.14. The
-base <code>requirements.txt</code> does not have this problem (it only needs <code>wallycore</code>
-plus <code>pycryptodome</code>), so install that and add the coincurve-dependent
-HD-wallet extras only once a coincurve wheel exists for 3.14.</p>
+<p><strong>Caveat for <code>requirements-full.txt</code> on Python 3.14 and later:</strong> <code>bip-utils</code>,
+<code>py_crypto_hd_wallet</code>, <code>slip10</code> and <code>stellar_sdk</code> need <code>coincurve</code>, so they are
+skipped on these versions and the wallet types that need them won't work. If you need
+one of those wallet types, use Python 3.13.</p>
 <h3 id="packages-for-extended-wallet-support">Packages for Extended Wallet Support</h3>
 <p>Depending on your wallet type, you may also want to install the packages required for full wallet support. This is a much larger download and may also require that you install additional software on your PC for these packages to build and install.</p>
 <p><code>pip3 install -r requirements-full.txt</code></p>
-<p>Note, if you are on MacOS, if this installation fails, you will also need to export the python path.</p>
-<div class="highlight"><pre><span></span><code>export PYTHON=/opt/homebrew/bin/python3
-</code></pre></div>
 <h3 id="installing-individual-packages">Installing individual packages</h3>
 <p>If you are an advanced user, you may choose to install only those additional packages that are required for the specific recovery you are attempting. More information about which wallets require which packages is at the bottom of this guide.*</p>
 <h2 id="4-install-pyopencl-for-gpu-acceleration">4) Install PyOpenCL for GPU Acceleration</h2>
@@ -3042,7 +3061,7 @@ for every backend you have installed.</p>
 <p>This module also requires the <code>py_ecc</code> module which can be installed with the command:</p>
 <p><code>pip3 install py_ecc</code></p>
 <p><a href="https://github.com/ethereum/staking-deposit-cli/">More information can be found at its repository</a></p>
-<p>Note: Some dependencies for this module won't always build if you are running the latest version of Python, if you run into build errors, you should try the previous major Python Versions until you find one that works on your system (eg: Something like 3.10)</p>
+<p>Note: Some dependencies for this module won't always build if you are running the latest version of Python, if you run into build errors, you should try the previous major Python Versions until you find one that works on your system (eg: Something like 3.13)</p>
 
 
 
