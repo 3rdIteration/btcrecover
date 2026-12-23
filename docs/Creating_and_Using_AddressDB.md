@@ -177,19 +177,45 @@ Adding a file with about ~10 million addresses will take about a minute... (Base
 
 ### Generating Address Lists from Google BigQuery
 
-_**Note:** Data on Google BigQuery is only updated every 1-2 months, sometimes less often, so be sure to look at the "Last Modified" information for the dataset that you are using to generate an AddressDB to ensure that it will include transactions related to your wallet... (Eg: That you made at least one transaction prior to the "last modified" date)_ 
+Google hosts copies of several blockchains which can be searched using BigQuery. This is the easiest way to get a list of all Ethereum addresses. The `utilities/addrListsFromBigQuery.py` script does all of this from the console, apart from signing in to Google which uses your web browser. It supports ETH, BTC, BCH, LTC and DOGE.
 
-**Useful Google BigQuery Queries**
+For BTC, BCH and LTC it's better to [use block files](#creating-an-addressdb-from-blockchain-data) if you have them. That's free, and doesn't depend on Google keeping its data up to date.
 
-[All BTC Addresses](https://console.cloud.google.com/bigquery?sq=871259226971:05c3cbf256dd43a898f5168b94bc66cc)
+**Setup (only needed once)**
 
-[All Eth Addresses](https://console.cloud.google.com/bigquery?sq=871259226971:c6370cf863224be1942ecfdf03e0f0ca)
+ 1. Install the required modules:
 
-[All Doge Addresses](https://console.cloud.google.com/bigquery?sq=871259226971:c130730990e94212bf20b3dea5c4c815)
+        pip3 install google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth
 
-[All BCH Addresses](https://console.cloud.google.com/bigquery?sq=871259226971:1cb1a218b17d4498bb3d9103e5b2fb3a)
+ 2. [Create a Google Cloud project](https://console.cloud.google.com/projectcreate), and note its ID.
 
-[All LTC Addresses](https://console.cloud.google.com/bigquery?sq=871259226971:13e998b9bf864df8b7c0772f4913b28d)
+**Usage**
+
+ 1. Check how up to date the data for each blockchain is. If your wallet was first used after this date then its addresses won't be included. You will be asked to sign in to Google the first time.
+
+        python utilities/addrListsFromBigQuery.py --status --project YOUR-PROJECT-ID
+
+ 2. See how much data the query will read, and its cost. This doesn't run the query.
+
+        python utilities/addrListsFromBigQuery.py ETH --dry-run --project YOUR-PROJECT-ID
+
+ 3. Run the query and download the addresses. This displays the cost again, and asks before running it.
+
+        python utilities/addrListsFromBigQuery.py ETH --project YOUR-PROJECT-ID
+
+ 4. Run the `create-address-db.py` command which is displayed at the end.
+
+**Cost:** Google charges for the amount of data that a query reads, but there is a free allowance each month. See [BigQuery pricing](https://cloud.google.com/bigquery/pricing) for the current details. The script can't tell how much of your allowance has already been used. BigQuery will refuse to run the query if it would read significantly more than was displayed.
+
+**Updating an existing AddressDB:** use `--since` with the date that the previous download finished at (which it displays), and then use `--update` with `create-address-db.py`. This reads much less data.
+
+    python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01 --project YOUR-PROJECT-ID
+
+**Ethereum addresses:** by default, this includes all addresses that sent or received a transaction or a token. It doesn't include addresses which have only ever received ETH from a contract, which includes withdrawals from some exchanges. To include these too add `--eth-tables full`, which reads much more data.
+
+**If signing in doesn't work,** install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and run `gcloud auth application-default login`. The script uses this automatically.
+
+The results are temporarily saved in your project, in a dataset named `btcrecover_address_lists`. If the download is interrupted, run the same command again within a day to continue without paying for the query again.
 
 ### Generating Address Lists from Blockchair Database Dumps
 Blockchair distribute a range of different database dumps, specifically lists of addresses and balance. They can be found here: <https://blockchair.com/dumps#database>
