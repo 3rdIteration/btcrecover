@@ -3,9 +3,6 @@
 
 name: Weekly - All Tests (+Optional Modules)
 
-env:
-  PYO3_USE_ABI3_FORWARD_COMPATIBILITY: 1
-
 on:
   schedule:
     - cron: "0 0 * * 6"
@@ -13,15 +10,23 @@ on:
     branches: [ master ]
   workflow_dispatch:
 
+# A new push to a pull request cancels that PR's older runs. Scheduled, manual
+# and master runs get a unique group, so they are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     timeout-minutes: 20 # allow extra time for occasional slow tests
     runs-on: ${{matrix.os}}
+    env:
+      PYO3_USE_ABI3_FORWARD_COMPATIBILITY: 1
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-        python-version: ['3.11', '3.12', '3.13', '3.14'] # Test all currently-supported versions of Python (3.10 is EOL)
+        os: [ubuntu-24.04, windows-latest] # macOS has its own job below
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15'] # Test all currently-supported versions of Python
         exclude:
           - os: windows-latest
             python-version: '3.13'
@@ -32,13 +37,6 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
-    - name: Install Build Environment
-      run: |
-        if [ "$RUNNER_OS" == "macOS" ]; then
-          /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          brew install autoconf automake libffi libtool pkg-config gnu-sed swig
-        fi
-      shell: bash
     - name: Install dependencies
       shell: bash
       run: |
@@ -48,27 +46,9 @@ jobs:
         # coincurve cannot be built (e.g. Python 3.14), the job still runs using
         # the wallycore fallback instead of failing the install step.
         grep -viE 'coincurve' requirements-full.txt > "$RUNNER_TEMP/btcr-reqs.txt"
-        # On Python 3.14 coincurve has no wheel and cannot build from source, and
-        # bip-utils (plus the packages that depend on it) hard-require coincurve.
-        # Exclude that subtree on 3.14 so the install succeeds using the wallycore
-        # fallback instead of failing on a coincurve source build.
-        if [ "${{ matrix.python-version }}" = "3.14" ]; then
-          exclude_314='bip-utils|py_crypto_hd_wallet|slip10|stellar_sdk'
-          # On macOS 3.14 neither C backend can be installed: coincurve has no
-          # wheel and cannot build, and wallycore must regenerate its SWIG
-          # wrapper, but the only available swig (Homebrew 4.5.1) emits removed
-          # Python 2 APIs that fail to compile. Linux has a compatible system
-          # swig, so this only affects macOS. Drop wallycore there and run on the
-          # bundled pure-Python secp256k1 backend instead.
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            exclude_314="$exclude_314|wallycore"
-          fi
-          grep -viE "$exclude_314" "$RUNNER_TEMP/btcr-reqs.txt" > "$RUNNER_TEMP/btcr-reqs-3.14.txt"
-          mv "$RUNNER_TEMP/btcr-reqs-3.14.txt" "$RUNNER_TEMP/btcr-reqs.txt"
-        fi
         pip install -r "$RUNNER_TEMP/btcr-reqs.txt"
         # Per-Python-version coincurve pin (matches available prebuilt wheels):
-        #  3.13 -> only 21.0.0 has a wheel; 3.14 -> no wheel, fall back to wallycore.
+        #  3.13 -> only 21.0.0 has a wheel; 3.14+ -> no wheel, use a fallback backend.
         case "${{ matrix.python-version }}" in
           3.13) pip install coincurve==21.0.0 || true ;;
           *)    pip install coincurve==21.0.0 || pip install coincurve==20.0.0 || true ;;
@@ -78,4 +58,37 @@ jobs:
       run: pip install green
     - name: Run All Tests
       run: |
+        python run-all-tests.py -vv
+
+  macos:
+    # Follows the macOS steps in docs/INSTALL.md exactly, using Homebrew's own Python,
+    # so the documented setup is known to work. macOS runners are scarce, so other
+    # Python versions are only covered on Linux and Windows.
+    name: macOS (brew install python${{ matrix.version }})
+    timeout-minutes: 20
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - "@3.13" # the recommended version, where every module installs
+          - "" # whatever Homebrew currently installs by default
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install Python with Homebrew
+      env:
+        VERSION: "${{ matrix.version }}"
+      run: |
+        brew install "python$VERSION" "python-tk$VERSION"
+        "$(brew --prefix "python$VERSION")/libexec/bin/python3" -m venv venv
+    - name: Install dependencies
+      run: |
+        source venv/bin/activate
+        python --version
+        python -m pip install --upgrade pip
+        pip install -r requirements-full.txt
+        pip list
+    - name: Run All Tests
+      run: |
+        source venv/bin/activate
         python run-all-tests.py -vv

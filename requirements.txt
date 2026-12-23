@@ -16,7 +16,9 @@
 #            BTCRecover falls back to the wallycore backend instead.
 coincurve==20.0.0; python_version < '3.13'
 coincurve==21.0.0; python_version >= '3.13' and python_version < '3.14'
-wallycore>=1.0.0
+# wallycore has no Python 3.15 wheel yet, and building it needs swig and autotools
+# (and fails on macOS), so 3.15 uses the slower pure-Python fallback for now.
+wallycore>=1.0.0; python_version < '3.15'
 # pycryptodome provides fast AES, ChaCha20-Poly1305, and keccak (keccak is
 # needed for Ethereum address derivation). The bundled pure-Python fallback
 # (via btcrecover.aes_backends) is used when pycryptodome is not installed,

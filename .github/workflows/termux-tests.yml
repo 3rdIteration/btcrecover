@@ -9,6 +9,12 @@ on:
   push:
     branches: [ master ]
 
+# A new push to a pull request cancels that PR's older runs. Scheduled, manual
+# and master runs get a unique group, so they are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   termux:
     name: Termux Base

@@ -22,7 +22,7 @@ keywords = ["bitcoin", "wallet", "recovery", "password", "seed", "mnemonic", "bi
 dependencies = [
     "coincurve==20.0.0; python_version < '3.13'",
     "coincurve==21.0.0; python_version >= '3.13' and python_version < '3.14'",
-    "wallycore>=1.0.0",
+    "wallycore>=1.0.0; python_version < '3.15'",
     "protobuf~=5.29.6",
     "pycryptodome~=3.23.0",
 ]

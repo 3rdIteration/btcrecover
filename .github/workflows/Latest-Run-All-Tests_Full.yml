@@ -18,8 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04] # Test Ubuntu Only
-        python-version: ['3.11', '3.12', '3.13', '3.14'] # Test all currently-supported versions of Python (3.10 is EOL)
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15'] # Test all currently-supported versions of Python
         backend: [coincurve, wallycore, purepython] # Test all three secp256k1 backends
+        exclude:
+          # wallycore has no Python 3.15 wheel yet
+          - python-version: '3.15'
+            backend: wallycore
 
     steps:
     - uses: actions/checkout@v7
@@ -36,18 +40,10 @@ jobs:
         # coincurve cannot be built (e.g. Python 3.14), the job still runs using
         # the wallycore fallback instead of failing the install step.
         grep -viE 'coincurve' requirements-full.txt > "$RUNNER_TEMP/btcr-reqs.txt"
-        # On Python 3.14 coincurve has no wheel and cannot build from source, and
-        # bip-utils (plus the packages that depend on it) hard-require coincurve.
-        # Exclude that subtree on 3.14 so the install succeeds using the wallycore
-        # fallback instead of failing on a coincurve source build.
-        if [ "${{ matrix.python-version }}" = "3.14" ]; then
-          grep -viE 'bip-utils|py_crypto_hd_wallet|slip10|stellar_sdk' "$RUNNER_TEMP/btcr-reqs.txt" > "$RUNNER_TEMP/btcr-reqs-3.14.txt"
-          mv "$RUNNER_TEMP/btcr-reqs-3.14.txt" "$RUNNER_TEMP/btcr-reqs.txt"
-        fi
         pip install -r "$RUNNER_TEMP/btcr-reqs.txt"
         sudo apt install python3-bsddb3
         # Per-Python-version coincurve pin (matches available prebuilt wheels):
-        #  3.13 -> only 21.0.0 has a wheel; 3.14 -> no wheel, fall back to wallycore.
+        #  3.13 -> only 21.0.0 has a wheel; 3.14+ -> no wheel, use a fallback backend.
         case "${{ matrix.python-version }}" in
           3.13) pip install coincurve==21.0.0 || true ;;
           *)    pip install coincurve==21.0.0 || pip install coincurve==20.0.0 || true ;;

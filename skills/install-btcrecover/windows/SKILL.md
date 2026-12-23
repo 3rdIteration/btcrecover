@@ -1,6 +1,6 @@
 ---
 name: install-btcrecover-windows
-description: Install BTCRecover on Windows (PowerShell) including Python setup, pip, virtual environment, and coincurve build-failure workaround.
+description: Install BTCRecover on Windows (PowerShell) including Python setup, pip, virtual environment, and coincurve notes for newer Python versions.
 ---
 
 # Install BTCRecover — Windows (PowerShell)
@@ -43,8 +43,8 @@ checkout or zip.
 ## Step 2 – Clone and install
 
 > **Use Python 3.13 if you can.** Python 3.11–3.13 ship pre-built `coincurve`
-> wheels (fastest backend). Python 3.14+ has no coincurve wheel — see Step 3 for
-> the `wallycore` fallback.
+> wheels (fastest backend). Python 3.14 uses `wallycore` instead (about as fast), and
+> 3.15 uses the much slower pure-Python fallback — see Step 3.
 
 ```powershell
 # Clone
@@ -64,33 +64,19 @@ python btcrecover.py --help
 python seedrecover.py --help
 ```
 
-## Step 3 – coincurve build failure (Python 3.14 source-build path)
+## Step 3 – coincurve on Python 3.14 and later
 
-coincurve does **not** currently ship pre-built wheels for Python 3.14, and
-building it from source fails for both released versions (coincurve 21 hits a
-LICENSE packaging bug; coincurve 20 fails with a `cmake.verbose` /
-scikit-build-core incompatibility). So on Python 3.14 the `pip install -r
-requirements.txt` step will fail when it reaches coincurve.
+coincurve does **not** currently ship pre-built wheels for Python 3.14 or later, and
+building it from source fails for both released versions. `requirements.txt` therefore
+skips it there:
 
-If `python -m pip install -r requirements.txt` fails on coincurve, the
-recommended fix is to install **wallycore** instead — BTCRecover will then
-automatically use it as the secp256k1 backend (full C-accelerated speed) and the
-install no longer needs coincurve to build:
+* **Python 3.14:** installs `wallycore` instead, at about the same speed.
+* **Python 3.15:** has no `wallycore` wheel either, so BTCRecover uses its bundled
+  pure-Python fallback (with a startup warning) — correct, but much slower. Install
+  Python 3.13 for full speed.
 
-```powershell
-python -m pip install wallycore
-python -m pip install -r requirements.txt
-```
-
-(On Python 3.11–3.13, coincurve 20/21 wheels are available, so the plain
-`pip install -r requirements.txt` above usually just works and this step is
-unnecessary.)
-
-If wallycore also cannot be installed, BTCRecover still runs via its bundled
-pure-Python secp256k1 fallback (with a startup warning) — correct, but much
-slower. You can force a backend with the `BTCR_BACKEND` environment variable
-(`coincurve`, `wallycore`, or `purepython`). Validate the install with the
-`--help` commands after the steps above.
+You can force a backend with the `BTCR_BACKEND` environment variable (`coincurve`,
+`wallycore`, or `purepython`).
 
 ## Step 4 – Targeted extras (add only what the wallet type needs)
 
@@ -105,10 +91,9 @@ After base install, add extras only when needed:
 
 Use `requirements-full.txt` for multi-package installs or unclear wallet type.
 
-> **Python 3.14 note:** `requirements-full.txt` cannot be installed on Python
-> 3.14 because `bip-utils` (and dependents) hard-require `coincurve`, which has
-> no 3.14 wheel yet. Install the base `requirements.txt` (falling back to
-> `wallycore`) and add HD-wallet extras only once coincurve ships a 3.14 wheel.
+> **Python 3.14+ note:** on 3.14 and later, `requirements-full.txt` skips `bip-utils`,
+> `py_crypto_hd_wallet`, `slip10` and `stellar_sdk`, because they need `coincurve`,
+> which has no wheel there yet. If the wallet type needs one of them, use Python 3.13.
 > See `docs/INSTALL.md` ("Python 3.14 and coincurve").
 
 ## Step 5 – Optional GPU mode
