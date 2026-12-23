@@ -251,6 +251,20 @@ class TestAddressSetBuilder(CreationTestCase):
                 with self.assertRaisesRegex(addressdb_builder.NumPyRequiredError, "pip3 install numpy"):
                     self.create(addresslistfile=self.write_list("list.txt", ADDRESSES))
 
+    def test_temp_dir(self):
+        list_filename = self.write_list("list.txt", ADDRESSES)
+        with self.assertRaisesRegex(ValueError, "can't save temporary files"):
+            self.create(addresslistfile=list_filename, temp_dir=self.path("missing"))
+        self.assertFalse(os.path.exists(self.filename))
+        os.mkdir(self.path("temp"))
+        with mock.patch("tempfile.mkdtemp", wraps=tempfile.mkdtemp) as mkdtemp, \
+                mock.patch.object(addressdb_builder, "BUFFER_RECORDS", 2):
+            self.check(self.create(addresslistfile=list_filename, temp_dir=self.path("temp")),
+                       [address_to_hash160(address) for address in ADDRESSES])
+        if addressdb_builder.import_numpy():  # no temporary files are used without it
+            mkdtemp.assert_called_once_with(prefix="addressdb-temp-", dir=self.path("temp"))
+        self.assertEqual(os.listdir(self.path("temp")), [])
+
     def test_compact_and_filter(self):
         list_filename = self.write_list("list.txt", ADDRESSES)
         hashes = [address_to_hash160(address) for address in ADDRESSES]

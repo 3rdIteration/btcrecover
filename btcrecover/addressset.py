@@ -22,6 +22,7 @@ __version__ =  "1.13.0-CryptoGuide"
 
 import binascii
 import hashlib
+import tempfile
 import zlib
 import struct, base64, io, mmap, ast, itertools, sys, gc, glob, os
 from typing import Optional
@@ -761,6 +762,15 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
             if blocks_len > MAX_BLOCKS_LEN_WITHOUT_NUMPY:
                 raise addressdb_builder.NumPyRequiredError("the block files total {:,} GB, without it the limit is {:,} GB".format(
                     blocks_len // 1000**3, MAX_BLOCKS_LEN_WITHOUT_NUMPY // 1000**3))
+
+        # Temporary files aren't needed until many addresses have been
+        # read, so check now that they can be created where requested
+        if temp_dir:
+            try:
+                with tempfile.TemporaryFile(dir=temp_dir):
+                    pass
+            except OSError as e:
+                raise ValueError("can't save temporary files in '{}': {}".format(temp_dir, e))
 
         # The new file only replaces any existing one after it's been completely
         # written. Open it early to make sure we can.
