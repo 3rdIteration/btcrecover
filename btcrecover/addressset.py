@@ -21,7 +21,9 @@
 __version__ =  "1.13.0-CryptoGuide"
 
 import binascii
-import struct, base64, io, mmap, ast, itertools, sys, gc, glob, math, os
+import hashlib
+import zlib
+import struct, base64, io, mmap, ast, itertools, sys, gc, glob, os
 from typing import Optional
 from os import path
 
@@ -29,6 +31,7 @@ from datetime import datetime
 
 import lib.bitcoinlib as bitcoinlib
 from lib.base58_tools import base58_tools
+from lib.embit.py_ripemd160 import ripemd160 as py_ripemd160
 
 def supportedChains(magic):
     switcher={
@@ -42,6 +45,10 @@ def supportedChains(magic):
         b"\xf9\xbe\xb4\xd4":1     #groestlcoin
         }
     return switcher.get(magic,-1)
+
+
+class AddressSetFullError(Exception):
+    """Raised when adding an address to an AddressSet which has no more room"""
 
 
 def bytes_to_int(bytes_rep):
@@ -152,14 +159,9 @@ class AddressSet(object):
             bytes_to_add = address[ -(self._bytes_per_addr+self._hash_bytes) : -self._hash_bytes]
             if bytes_to_add.endswith(self._null_addr):
                 return  # ignore these invalid addresses
-            if self._len >= self._max_len: #If load factor is exceeded, exit and display a helpful error message...
-                print()
-                print()
-                print("*****AddressDB Creation Failed*****")
-                print()
-                print("Offline Blockchain too large for AddressDB File... It might work if you retry and increase --dblength value by 1, though this will double the size of the file and RAM required to create it... (eg: 30 => 8GB required space and RAM) dblength for this run was:",int(math.log(self._dbLength,2)))
-                print("Alternatily you can use --blocks-startdate and --blocks-enddate to narrow the date range to check")
-                exit() #DB Creation Failed, exit the program...
+            if self._len >= self._max_len:
+                raise AddressSetFullError("the address database is full, it only has room for {:,} addresses"
+                                          .format(self._max_len))
 
             self._data[pos : pos+self._bytes_per_addr] = bytes_to_add
             self._len += 1
@@ -392,8 +394,10 @@ def varint(data, offset):
 def xor_at(data: bytes, key: Optional[bytes], offset: int) -> bytes:
     if not key or not data:
         return data
-    m = len(key)
-    return bytes(b ^ key[(offset + i) % m] for i, b in enumerate(data))
+    # XORing as a pair of large integers is much faster than one byte at a time
+    offset %= len(key)
+    key_stream = (key[offset:] + key[:offset]) * (len(data) // len(key) + 1)
+    return (int.from_bytes(data, "little") ^ int.from_bytes(key_stream[:len(data)], "little")).to_bytes(len(data), "little")
 
 # Cached script pattern constants for block parsing performance
 _P2PKH_PREFIX = b"\x76\xa9\x14"
@@ -401,8 +405,283 @@ _P2PKH_SUFFIX = b"\x88\xac"
 _P2SH_PREFIX = b"\xa9\x14"
 _P2WPKH_PREFIX = b"\x00\x14"
 _P2TR_PREFIX = b"\x51\x20"
+_P2PK_SUFFIX = b"\xac"
 
-def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = 0, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False):
+def _hash160(data):
+    digest = hashlib.sha256(data).digest()
+    try:
+        return hashlib.new("ripemd160", digest).digest()
+    except ValueError:  # some versions of OpenSSL don't support it
+        return py_ripemd160(digest)
+
+def _pubkey_from_p2pk(script):
+    """Return the public key from a P2PK output script (common in 2009-2010), or None if it isn't one"""
+    if script[-1:] == _P2PK_SUFFIX and script[0] == len(script) - 2:
+        if len(script) == 67 and script[1] in (4, 6, 7) or len(script) == 35 and script[1] in (2, 3):
+            return script[1:-1]
+    return None
+
+def _add_from_lists(address_set, addresslistfile, forcegzip):
+    """Add the addresses in a list file, or in all the files of a folder, to address_set"""
+    import btcrecover.btcrseed
+    import pathlib
+    print("Initial AddressDB Contains", len(address_set), "Addresses")
+
+    # Check whether we are looking at a file or a folder
+    fileList = pathlib.Path(addresslistfile)
+    if fileList.is_dir():
+        fileList = sorted(filename for filename in fileList.iterdir() if filename.is_file())
+        if not fileList:
+            raise ValueError("no address lists exist in folder '{}'".format(addresslistfile))
+    else:
+        fileList = [fileList]
+
+    # Iterate through the list files
+    for addresslistfile in fileList:
+        # Check whether we are parsing a compressed list or raw text
+        import gzip
+        if addresslistfile.suffix == ".gz" or forcegzip:
+            flexibleOpen = gzip.open
+        else:
+            flexibleOpen = open
+
+        try:
+            # Open the file
+            print("Loading: ", addresslistfile)
+            with flexibleOpen(addresslistfile) as addressList_file:
+
+                addresses_loaded = 0
+                for address in addressList_file:
+                    try:
+                        # Check whether it's bytes or string (This will be different depending on whether we are looking at a .gz file or plain text)
+                        try:
+                            address = address.decode()
+                        except (UnicodeDecodeError, AttributeError):
+                            pass
+
+                        # Strip any and handle  JSON data present for some cryptos in data exported from bigquery
+                        if (address[2:11] == 'addresses'):
+                            address = address[15:-4]
+
+                        # Ignore nonce and balance in Eth tsv address lists exported from blockchair
+                        addressparts = address.split("	")
+                        if (len(addressparts) == 3 and len(addressparts[0]) == 40): #Looks like an Eth address
+                            address = '0x' + addressparts[0]
+                        elif (len(addressparts) == 2): #Probably a Bitcoin Address
+                            address = addressparts[0]
+
+                        # Infer the address type based on the address formatting (This isn't ideal but is good enough for now)
+                        if(address[0:2] != '0x') and (len(address.rstrip()) != 40):
+                            hash160 = btcrecover.btcrseed.WalletBase._addresses_to_hash160s([address.rstrip()]).pop()
+                        else:
+                            hash160 = btcrecover.btcrseed.WalletEthereum._addresses_to_hash160s([address.rstrip()]).pop()
+                    except Exception as e:
+                        print("Skipping Invalid Line: ", address.rstrip(), e)
+                        continue
+
+                    # (not in the try block above, so that errors such as running out of space aren't ignored)
+                    address_set.add(hash160)
+                    addresses_loaded += 1
+                    if(addresses_loaded % 1000000 == 0):
+                        print("Checked:", addresses_loaded, "addresses in current file,", len(address_set), "in unique Hash160s in AddressDB")
+
+                print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "   ", end="")
+                print("Checked:", addresses_loaded, "addresses in current file,", len(address_set),
+                      "in unique Hash160s in AddressDB")
+
+        except (OSError, EOFError, zlib.error) as e:
+            # Continuing would create a database which is silently missing addresses
+            raise ValueError("can't read address list '{}': {}".format(addresslistfile, e))
+
+        print("Finished: ", addresslistfile)
+
+    print("Finished AddressDB Contains", len(address_set), "Addresses")
+
+
+def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
+                     addressDB_yolo, outputToText, progress_bar):
+    """Add the addresses which are paid to in raw block files to address_set"""
+    if progress_bar:
+        try:
+            import progressbar
+        except ImportError:
+            progress_bar = False
+
+    xor_detected = False
+    xor_filename = path.join(blockdir, "xor.dat")       # since Bitcoin Core v28
+    xor_key = b"\0\0\0\0\0\0\0\0"
+    if path.isfile(xor_filename):
+        print("Xor.dat detected")
+        with open(xor_filename, "rb") as xf:
+            xor_key = xf.read(8)
+
+        if len(xor_key) == 8 and xor_key != b"\0\0\0\0\0\0\0\0":
+            xor_detected = True
+            print("XOR-key: ", ''.join(f'\\x{byte:02x}' for byte in xor_key))
+    
+    if progress_bar:
+        print("Parsing block files ...")
+        for filenum in itertools.count(first_filenum):
+            filename = path.join(blockdir, "blk{:05}.dat".format(filenum))
+            if not path.isfile(filename):
+                break
+        progress_label = progressbar.FormatLabel(" {:11,} addrs. %(elapsed)s, ".format(len(address_set)))
+        block_bar_widgets = [progressbar.SimpleProgress(), " ",
+            progressbar.Bar(left="[", fill="-", right="]"),
+            progress_label,
+            progressbar.ETA()]
+        progress_bar = progressbar.ProgressBar(maxval=filenum-first_filenum, widgets=block_bar_widgets)
+        progress_bar.start()
+    else:
+        print("Started Timestamp     Block file       Address Count     Last Block DateTime")
+        print("-------------------   ------------     -------------     -------------------")
+        # e.g. blk00943.dat   255,212,706
+
+    # Parse these only once, not for each block
+    start_date = datetime.strptime(startBlockDate + " 00:00:00", '%Y-%m-%d %H:%M:%S')
+    end_date = datetime.strptime(endBlockDate + " 23:59:59", '%Y-%m-%d %H:%M:%S')
+    found_later_block = False
+    blockDate = None
+    for filenum in itertools.count(first_filenum):
+        filename = path.join(blockdir, "blk{:05}.dat".format(filenum))
+        if not path.isfile(filename):
+            break
+        # This is where a future update will start from, so it mustn't be
+        # past any blocks which are skipped here due to being after the end date
+        if not found_later_block:
+            address_set.last_filenum = max(filenum, previous_last_filenum)
+
+        def read_deobfuscated(length):
+            position = blockfile.tell()
+            data = blockfile.read(length)
+            return xor_at(data, xor_key, position) if xor_detected else data
+
+        def read_header():
+            # Read in the magic and remaining (after these 8 bytes) block length
+            position = blockfile.tell()
+            data = blockfile.read(8)
+            if not any(data):  # the end of the file, or its unused space (which is never obfuscated)
+                return b""
+            return xor_at(data, xor_key, position) if xor_detected else data
+
+        with open(filename, "rb") as blockfile:
+            if not progress_bar:
+                # Print Timestamp that this step occured
+                print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "   ", end="")
+                print(path.basename(filename), end=" ")
+
+            header = read_header()
+            chain_magic = header[:4]
+            #print("Found Magic:", chain_magic.encode("hex"))
+            while len(header) == 8 and header[4:] != b"\0\0\0\0":
+                if supportedChains(chain_magic) != 1: # Check magic to see if it is a chain we support
+                    if not addressDB_yolo: #Ignore checks on the blockchain type
+                        #Throw an error message and exit if we encounter unsupported magic value
+                        if supportedChains(chain_magic) == -1:
+                            print("Unrecognised Block Protocol (Unrecognised Magic), Found:", chain_magic, " You can force an AddressDB creation attempt by re-running this tool with the flag --dbyolo")
+
+                        if supportedChains(chain_magic) == 0:
+                            print("Incompatible Block Protocol, You can force an AddressDB creation attempt by re-running this tool with the flag --dbyolo, but it probably won't work")
+
+                        sys.exit(1)
+
+                block_len = struct.unpack_from("<I", header, 4)[0]
+                block = read_deobfuscated(80)  # read in the block's header
+
+                #Extract Block Header info (Useful for debugging extra new chains)
+                #print("Block Header: ", block[0:80].encode("hex"))
+                #print()
+
+                #Get Block Header Info (Useful for debugging and limiting date range)
+                block_version = block[0:4]
+                block_prevHash = block[4:36]
+                block_merkleRoot = block[36:68]
+                block_time = struct.unpack("<I",block[68:72])[0]
+                block_bits = struct.unpack("<I",block[72:76])[0]
+                block_nonce = struct.unpack("<I",block[76:80])[0]
+
+                #print_debug = False
+                #if block_prevHash.encode("hex") =='52aa3101be5119a77cce7a8f2e2a8fcdfcbcf6ca0f3e15000000000000000000':
+                #    print_debug = True
+                #print("Block Version: ", block_version.hex())
+                #print("Block PrevHash: ", block_prevHash.hex())
+                #print("Block MerkleRoot: ", block_merkleRoot.hex())
+                #print("Block Bits: ", block_bits)
+                #print("Block Nonce: ", block_nonce)
+                #print("Block TIme: ", block_time, " " , datetime.fromtimestamp(float(block_time)))
+
+                blockDate = datetime.fromtimestamp(float(block_time))
+
+                #Only add addresses which occur in blocks that are within the time window we are looking at
+                # Blocks aren't stored in date order, so those following this one must be checked regardless
+                if blockDate > end_date:
+                    found_later_block = True
+                if not start_date <= blockDate <= end_date:
+                    blockfile.seek(block_len - 80, os.SEEK_CUR)
+                else:
+                    block += read_deobfuscated(block_len - 80)                  # read in the rest of the block
+                    tx_count, offset = varint(block, 80)                        # skips 80 bytes of header
+
+                    for tx_num in range(tx_count):
+                        #txDataPlus = block[offset:offset + 100]
+                        offset += 4                                                 # skips 4-byte tx version
+                        is_bip144 = block[offset] == 0                          # bip-144 marker
+                        if is_bip144:
+                            offset += 2                                             # skips 1-byte marker & 1-byte flag
+                        txin_count, offset = varint(block, offset)
+                        for txin_num in range(txin_count):
+                            sigscript_len, offset = varint(block, offset + 36)      # skips 32-byte tx id & 4-byte tx index
+                            offset += sigscript_len + 4                             # skips sequence number & sigscript
+                        txout_count, offset = varint(block, offset)
+                        for txout_num in range(txout_count):
+                            pkscript_len, offset = varint(block, offset + 8)        # skips 8-byte satoshi count
+
+                            # If this is a P2PKH script (OP_DUP OP_HASH160 PUSH(20) <20 address bytes> OP_EQUALVERIFY OP_CHECKSIG)
+                            if pkscript_len == 25 and block[offset:offset+3] == _P2PKH_PREFIX and block[offset+23:offset+25] == _P2PKH_SUFFIX:
+                                address_set.add(block[offset+3:offset+23],outputToText,'P2PKH')
+                            elif pkscript_len == 23 and block[offset:offset+2] == _P2SH_PREFIX: #Check for Segwit Address
+                                address_set.add(block[offset+2:offset+22],outputToText,'P2SH')
+                            elif pkscript_len == 22 and block[offset:offset+2] == _P2WPKH_PREFIX: #Check for Native Segwit Address
+                                address_set.add(block[offset+2:offset+22],outputToText,'Bech32')
+                            elif pkscript_len == 34 and block[offset:offset+2] == _P2TR_PREFIX: #Check for Taproot Address
+                                address_set.add(block[offset + 2:offset + 34], outputToText, 'Bech32m')
+                            elif pkscript_len == 67 or pkscript_len == 35: #Check for P2PK
+                                pubkey = _pubkey_from_p2pk(block[offset:offset+pkscript_len])
+                                if pubkey: # wallets display (and so are searched for by) the equivalent P2PKH address
+                                    address_set.add(_hash160(pubkey),outputToText,'P2PKH')
+
+                            offset += pkscript_len                                  # advances past the pubkey script
+                        if is_bip144:
+                            for txin_num in range(txin_count):
+                                try:
+                                    stackitem_count, offset = varint(block, offset)
+                                    for stackitem_num in range(stackitem_count):
+                                        stackitem_len, offset = varint(block, offset)
+                                        offset += stackitem_len                         # skips this stack item
+                                except IndexError:
+                                    # There was a odd transaction on the LTC network that seemed to break the parsing, TXID:49d38dd2978f1f402c62a6791893557da86cc939eabc6710bbf733333fe42667
+                                    print("Skipping Transaction with Unknown Script Type") # Occasionally BIP144 transactions will have issues being parsed by the code above.
+
+                        offset += 4                                                 # skips the 4-byte locktime
+
+                header = read_header()
+
+        if progress_bar:
+            block_bar_widgets[3] = progressbar.FormatLabel(" {:11,} addrs. %(elapsed)s, ".format(len(address_set))) # updates address count
+            nextval = progress_bar.currval + 1
+            if nextval > progress_bar.maxval:  # can happen if the bitcoin client is left running
+                progress_bar.maxval = nextval
+            progress_bar.update(nextval)
+        else:
+            print("   {:13,}".format(len(address_set)), end="")
+            print("    ", blockDate)
+
+    if progress_bar:
+        progress_bar.widgets.pop()  # remove the ETA
+        progress_bar.finish()
+
+
+def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = None, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False):
     """Creates an AddressSet database and saves it to a file
 
     :param dbfilename: the file name where the database is saved (overwriting it)
@@ -431,10 +710,13 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
         remove_filter(dbfilename)
         print("Loading address database ...")
         address_set   = AddressSet.fromfile(open(dbfilename, "r+b"), mmap_access=mmap.ACCESS_WRITE)
-        first_filenum = address_set.last_filenum
+        # (last_filenum is None if the database was created from an address list)
+        previous_last_filenum = address_set.last_filenum or 0
+        first_filenum = previous_last_filenum if startBlockFile is None else startBlockFile
         print()
     else:
-        first_filenum = startBlockFile
+        previous_last_filenum = 0
+        first_filenum = startBlockFile or 0
 
     if not addresslistfile:
         for filename in glob.iglob(path.join(blockdir, "blk*.dat")):
@@ -446,283 +728,43 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
         if not path.isfile(path.join(blockdir, filename)):
             raise ValueError("first block file '{}' doesn't exist in blocks directory '{}'".format(filename, blockdir))
 
-    if not update:
-        # Open the file early to make sure we can, but don't overwrite it yet
-        # (see AddressSet.tofile() for why io.open() instead of open() is used)
-        try:
-            dbfile = io.open(dbfilename, "r+b")
-        except IOError:
-            dbfile = io.open(dbfilename, "wb")
-
-        #Try to create the AddressDB. If the addresset is sufficiently large (eg: BTC) then this requires 64 bit python and will crash if attempted with 32 bit Python...
-        try:
-            # With the default bytes_per_addr and max_load, this allocates
-            # about 8 GiB which is room for a little over 800 million addresses (Required as of 2019)
-            address_set = AddressSet(1 << table_len)
-        except OverflowError:
-            print()
-            exit("AddressDB too large for use with 32 bit Python. You will need to install a 64 bit (x64) version of Python 3 from python.org and try again")
-
-    if addresslistfile:
-        import btcrecover.btcrseed
-        import pathlib
-        print("Initial AddressDB Contains", len(address_set), "Addresses")
-
-        # Check whether we are looking at a file or a folder
-        fileList = pathlib.Path(addresslistfile)
-        if fileList.is_dir():
-            fileList = fileList.iterdir()
+    def add_addresses(address_set):
+        if addresslistfile:
+            _add_from_lists(address_set, addresslistfile, forcegzip)
         else:
-            fileList = [fileList]
+            _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
+                             addressDB_yolo, outputToText, progress_bar)
 
-        # Iterate through the list files
-        for addresslistfile in fileList:
-            # Check whether we are parsing a compressed list or raw text
-            import gzip
-            if addresslistfile.suffix == ".gz" or forcegzip:
-                flexibleOpen = gzip.open
-            else:
-                flexibleOpen = open
-
-            try:
-                # Open the file
-                print("Loading: ", addresslistfile)
-                with flexibleOpen(addresslistfile) as addressList_file:
-
-                    addresses_loaded = 0
-                    for address in addressList_file:
-                        try:
-                            # Check whether it's bytes or string (This will be different depending on whether we are looking at a .gz file or plain text)
-                            try:
-                                address = address.decode()
-                            except (UnicodeDecodeError, AttributeError):
-                                pass
-
-                            # Strip any and handle  JSON data present for some cryptos in data exported from bigquery
-                            if (address[2:11] == 'addresses'):
-                                address = address[15:-4]
-
-                            # Ignore nonce and balance in Eth tsv address lists exported from blockchair
-                            addressparts = address.split("	")
-                            if (len(addressparts) == 3 and len(addressparts[0]) == 40): #Looks like an Eth address
-                                address = '0x' + addressparts[0]
-                            elif (len(addressparts) == 2): #Probably a Bitcoin Address
-                                address = addressparts[0]
-
-
-                            #if wallet_type == :
-                            #    cur_hash160 = binascii.unhexlify(address.rstrip()[2:])
-                            #    address_set.add(cur_hash160)
-                            #    addresses_loaded += 1
-                                #print(address)
-                                #exit()
-                            #else:
-                            # Infer the address type based on the address formatting (This isn't ideal but is good enough for now)
-                            if(address[0:2] != '0x') and (len(address.rstrip()) != 40):
-                                address_set.add(btcrecover.btcrseed.WalletBase._addresses_to_hash160s([address.rstrip()]).pop())
-                            else:
-                                address_set.add(btcrecover.btcrseed.WalletEthereum._addresses_to_hash160s([address.rstrip()]).pop())
-                            addresses_loaded += 1
-
-
-                            if(addresses_loaded % 1000000 == 0):
-                                print("Checked:", addresses_loaded, "addresses in current file,", len(address_set), "in unique Hash160s in AddressDB")
-
-                        except Exception as e:
-                            print("Skipping Invalid Line: ", address.rstrip(), e)
-
-                    print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "   ", end="")
-                    print("Checked:", addresses_loaded, "addresses in current file,", len(address_set),
-                          "in unique Hash160s in AddressDB")
-
-            except Exception as e:
-                print("Error loading file: ", e)
-
-            print("Finished: ", addresslistfile)
-
-        print("Finished AddressDB Contains", len(address_set), "Addresses")
-
-    else:
-        if progress_bar:
-            try:
-                import progressbar
-            except ImportError:
-                progress_bar = False
-
-        xor_detected = False
-        xor_filename = path.join(blockdir, "xor.dat")       # since Bitcoin Core v28
-        xor_key = b"\0\0\0\0\0\0\0\0"
-        if path.isfile(xor_filename):
-            print("Xor.dat detected")
-            with open(xor_filename, "rb") as xf:
-                xor_key = xf.read(8)
-
-            if len(xor_key) == 8 and xor_key != b"\0\0\0\0\0\0\0\0":
-                xor_detected = True
-                print("XOR-key: ", ''.join(f'\\x{byte:02x}' for byte in xor_key))
-        
-        if progress_bar:
-            print("Parsing block files ...")
-            for filenum in itertools.count(first_filenum):
-                filename = path.join(blockdir, "blk{:05}.dat".format(filenum))
-                if not path.isfile(filename):
-                    break
-            progress_label = progressbar.FormatLabel(" {:11,} addrs. %(elapsed)s, ".format(len(address_set)))
-            block_bar_widgets = [progressbar.SimpleProgress(), " ",
-                progressbar.Bar(left="[", fill="-", right="]"),
-                progress_label,
-                progressbar.ETA()]
-            progress_bar = progressbar.ProgressBar(maxval=filenum-first_filenum, widgets=block_bar_widgets)
-            progress_bar.start()
-        else:
-            print("Started Timestamp     Block file       Address Count     Last Block DateTime")
-            print("-------------------   ------------     -------------     -------------------")
-            # e.g. blk00943.dat   255,212,706
-
-        exit_after_lastblockdate = False
-        for filenum in itertools.count(first_filenum):
-            filename = path.join(blockdir, "blk{:05}.dat".format(filenum))
-            if not path.isfile(filename):
-                break
-            address_set.last_filenum = filenum
-
-            with open(filename, "rb") as blockfile:
-                if not progress_bar:
-                    # Print Timestamp that this step occured
-                    print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "   ", end="")
-                    print(path.basename(filename), end=" ")
-
-                if xor_detected:
-                    hdr_off = blockfile.tell()
-                header = blockfile.read(8)  # read in the magic and remaining (after these 8 bytes) block length
-                if xor_detected:
-                    header = xor_at(header, xor_key, hdr_off)
-                chain_magic = header[:4]
-                #print("Found Magic:", chain_magic.encode("hex"))
-                while len(header) == 8 and header[4:] != b"\0\0\0\0":
-                    if supportedChains(chain_magic) != 1: # Check magic to see if it is a chain we support
-                        if not addressDB_yolo: #Ignore checks on the blockchain type
-                            #Throw an error message and exit if we encounter unsupported magic value
-                            if supportedChains(chain_magic) == -1:
-                                print("Unrecognised Block Protocol (Unrecognised Magic), Found:", chain_magic, " You can force an AddressDB creation attempt by re-running this tool with the flag --dbyolo")
-
-                            if supportedChains(chain_magic) == 0:
-                                print("Incompatible Block Protocol, You can force an AddressDB creation attempt by re-running this tool with the flag --dbyolo, but it probably won't work")
-
-                            exit()
-
-                    if xor_detected:
-                        blk_off = blockfile.tell()
-                    block = blockfile.read(struct.unpack_from("<I", header, 4)[0])  # read in the rest of the block
-                    if xor_detected:
-                        block = xor_at(block, xor_key, blk_off)
-                    
-                    tx_count, offset = varint(block, 80)                            # skips 80 bytes of header
-
-                    #Extract Block Header info (Useful for debugging extra new chains)
-                    #print("Block Header: ", block[0:80].encode("hex"))
-                    #print()
-
-                    #Get Block Header Info (Useful for debugging and limiting date range)
-                    block_version = block[0:4]
-                    block_prevHash = block[4:36]
-                    block_merkleRoot = block[36:68]
-                    block_time = struct.unpack("<I",block[68:72])[0]
-                    block_bits = struct.unpack("<I",block[72:76])[0]
-                    block_nonce = struct.unpack("<I",block[76:80])[0]
-
-                    #print_debug = False
-                    #if block_prevHash.encode("hex") =='52aa3101be5119a77cce7a8f2e2a8fcdfcbcf6ca0f3e15000000000000000000':
-                    #    print_debug = True
-                    #print("Block Version: ", block_version.hex())
-                    #print("Block PrevHash: ", block_prevHash.hex())
-                    #print("Block MerkleRoot: ", block_merkleRoot.hex())
-                    #print("Block Bits: ", block_bits)
-                    #print("Block Nonce: ", block_nonce)
-                    #print("Block TIme: ", block_time, " " , datetime.fromtimestamp(float(block_time)))
-
-                    blockDate = datetime.fromtimestamp(float(block_time))
-
-                    #Only add addresses which occur in blocks that are within the time window we are looking at
-                    if datetime.strptime(startBlockDate + " 00:00:00", '%Y-%m-%d %H:%M:%S') <= blockDate and datetime.strptime(endBlockDate + " 23:59:59", '%Y-%m-%d %H:%M:%S') >= blockDate:
-
-                        for tx_num in range(tx_count):
-                            #txDataPlus = block[offset:offset + 100]
-                            offset += 4                                                 # skips 4-byte tx version
-                            is_bip144 = block[offset] == 0                          # bip-144 marker
-                            if is_bip144:
-                                offset += 2                                             # skips 1-byte marker & 1-byte flag
-                            txin_count, offset = varint(block, offset)
-                            for txin_num in range(txin_count):
-                                sigscript_len, offset = varint(block, offset + 36)      # skips 32-byte tx id & 4-byte tx index
-                                offset += sigscript_len + 4                             # skips sequence number & sigscript
-                            txout_count, offset = varint(block, offset)
-                            for txout_num in range(txout_count):
-                                pkscript_len, offset = varint(block, offset + 8)        # skips 8-byte satoshi count
-
-                                # If this is a P2PKH script (OP_DUP OP_HASH160 PUSH(20) <20 address bytes> OP_EQUALVERIFY OP_CHECKSIG)
-                                if pkscript_len == 25 and block[offset:offset+3] == _P2PKH_PREFIX and block[offset+23:offset+25] == _P2PKH_SUFFIX:
-                                    address_set.add(block[offset+3:offset+23],outputToText,'P2PKH')
-                                elif block[offset:offset+2] == _P2SH_PREFIX: #Check for Segwit Address
-                                    address_set.add(block[offset+2:offset+22],outputToText,'P2SH')
-                                elif block[offset:offset+2] == _P2WPKH_PREFIX: #Check for Native Segwit Address
-                                    address_set.add(block[offset+2:offset+22],outputToText,'Bech32')
-                                elif block[offset:offset+2] == _P2TR_PREFIX: #Check for Taproot Address
-                                    address_set.add(block[offset + 2:offset + 34], outputToText, 'Bech32m')
-
-                                offset += pkscript_len                                  # advances past the pubkey script
-                            if is_bip144:
-                                for txin_num in range(txin_count):
-                                    try:
-                                        stackitem_count, offset = varint(block, offset)
-                                        for stackitem_num in range(stackitem_count):
-                                            stackitem_len, offset = varint(block, offset)
-                                            offset += stackitem_len                         # skips this stack item
-                                    except IndexError:
-                                        # There was a odd transaction on the LTC network that seemed to break the parsing, TXID:49d38dd2978f1f402c62a6791893557da86cc939eabc6710bbf733333fe42667
-                                        print("Skipping Transaction with Unknown Script Type") # Occasionally BIP144 transactions will have issues being parsed by the code above.
-
-                            offset += 4                                                 # skips the 4-byte locktime
-
-                    if xor_detected:
-                        hdr_off = blockfile.tell()
-                    header = blockfile.read(8)  # read in the next magic and remaining block length
-                    if xor_detected:
-                        header = xor_at(header, xor_key, hdr_off)
-
-                    if blockDate > datetime.strptime(endBlockDate + " 23:59:59", '%Y-%m-%d %H:%M:%S'):
-                        # force exit
-                        header = b"\0\0"
-                        exit_after_lastblockdate = True
-
-            if progress_bar:
-                block_bar_widgets[3] = progressbar.FormatLabel(" {:11,} addrs. %(elapsed)s, ".format(len(address_set))) # updates address count
-                nextval = progress_bar.currval + 1
-                if nextval > progress_bar.maxval:  # can happen if the bitcoin client is left running
-                    progress_bar.maxval = nextval
-                progress_bar.update(nextval)
-            else:
-                print("   {:13,}".format(len(address_set)), end="")
-                print("    ", blockDate)
-
-            if exit_after_lastblockdate:
-                break
-
-        if progress_bar:
-            progress_bar.widgets.pop()  # remove the ETA
-            progress_bar.finish()
     if update:
-        print("\nSaving changes to address database ...")
-        address_set.close()
+        try:
+            add_addresses(address_set)
+        finally:
+            # Even if it failed (e.g. there's no more room), whatever has been added so far remains usable
+            print("\nSaving changes to address database ...")
+            address_set.close()
     else:
-        print("\nSaving address database ...")
-        dbfile.truncate(0)
-        if compact:
-            from .addressdb import write_compact
-            write_compact(address_set, dbfile)
-        else:
-            address_set.tofile(dbfile)
-        dbfile.close()
+        # The new file only replaces any existing one after it's been completely
+        # written. Open it early to make sure we can.
+        partial_filename = dbfilename + ".partial"
+        try:
+            with open(partial_filename, "wb") as dbfile:
+                try:
+                    address_set = AddressSet(1 << table_len)
+                except OverflowError:
+                    sys.exit("AddressDB too large for use with 32 bit Python. You will need to install a 64 bit (x64) version of Python 3 from python.org and try again")
+                add_addresses(address_set)
+                print("\nSaving address database ...")
+                if compact:
+                    from .addressdb import write_compact
+                    write_compact(address_set, dbfile)
+                else:
+                    address_set.tofile(dbfile)
+                address_set.close()
+            os.replace(partial_filename, dbfilename)
+        except BaseException:
+            if path.exists(partial_filename):
+                os.remove(partial_filename)
+            raise
 
     # Print Timestamp that this step occured
     print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": ", end="")
