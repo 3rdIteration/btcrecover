@@ -56,8 +56,8 @@ if __name__ == "__main__":
     parser.add_argument("--forcegzip", action="store_true", help="Treat input list files as gzip'd files regardless of their extension")
     parser.add_argument("--compact", action="store_true", help="save the new database in the compact format, which needs less RAM and disk space to use, but can't be updated later")
     parser.add_argument("--convert", metavar="FILE", help="instead of creating a new database, convert this existing one (which may be a .zip, .gz, .bz2 or .xz file) to the compact format, saving it to --dbfilename")
-    parser.add_argument("--make-filter", metavar="FILE", help="instead of creating a new database, create a filter for this existing one, saving it alongside with .filter appended to its name; the database then stays on disk when it's used, and only the much smaller filter needs to fit in RAM")
-    parser.add_argument("--filter-bytes", type=int, choices=range(1, 5), default=3, help="how much of each address to store in the filter; more needs more RAM, less causes more frequent reads of the database (default: %(default)s)")
+    parser.add_argument("--make-filter", metavar="FILE", help="instead of creating a new database, create a filter for this existing one now, rather than automatically when it's first used; it's saved alongside with .filter appended to its name")
+    parser.add_argument("--filter-bytes", type=int, choices=range(1, 5), default=addressdb.DEFAULT_FILTER_BYTES, help="how much of each address to store in the filter; more needs more RAM, less causes more frequent reads of the database (default: %(default)s)")
 
 
     # Optional bash tab completion support

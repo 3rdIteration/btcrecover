@@ -64,6 +64,8 @@ BLOCK_LEN = RANK_LEN + BLOCK_SLOTS // 8
 CHUNK_SLOTS = BLOCK_SLOTS * 2048  # slots which are converted at a time
 
 FILTER_SUFFIX = ".filter"  # appended to the full database's file name
+DEFAULT_FILTER_BYTES = 3
+AUTO_FILTER_MIN_SIZE = 1 << 30  # smaller databases are just loaded into RAM
 
 if hasattr(int, "bit_count"):  # Python 3.10+
     _popcount = int.bit_count
@@ -107,7 +109,7 @@ class CompactAddressSet(object):
             if actual_len != expected_len:
                 raise ValueError("compact address database is damaged or incomplete (expected {:,} bytes, found {:,})"
                                  .format(expected_len, actual_len))
-            self._dbfilename = dbfile.name
+            self.filename = dbfile.name
             self._temp_owner_pid = None
             # The mapping remains valid after dbfile is closed. It's shared
             # between all the worker processes, i.e. it only uses RAM once.
@@ -117,7 +119,7 @@ class CompactAddressSet(object):
 
     # mmaps can't be pickled, instead the file is reopened when unpickled
     def __getstate__(self):
-        return {"dbfilename": self._dbfilename, "is_filter": bool(self.filter_for)}
+        return {"dbfilename": self.filename, "is_filter": bool(self.filter_for)}
 
     def __setstate__(self, state):
         self.__init__(open(state["dbfilename"], "rb"), preload=False, is_filter=state["is_filter"])
@@ -188,7 +190,7 @@ class CompactAddressSet(object):
         self._data = None
         if self._temp_owner_pid == os.getpid():
             atexit.unregister(self.close)
-            _remove_quietly(self._dbfilename)
+            _remove_quietly(self.filename)
 
 
 class FilteredAddressSet(object):
@@ -328,7 +330,10 @@ def _write_compact(config, read_table, dbfile, bytes_per_addr=None, filter_for=N
     index_pos = AddressSet.HEADER_LEN
     data_pos = index_pos + _index_len(table_len)
     address_count = 0
+    progress_slots = max(table_len // 10, 1 << 26)  # i.e. small databases don't display progress
     for slot in range(0, table_len, CHUNK_SLOTS):
+        if slot and slot // progress_slots != (slot - CHUNK_SLOTS) // progress_slots:
+            print("  {}%".format(slot * 100 // table_len), flush=True)
         chunk = read_table(min(CHUNK_SLOTS, table_len - slot) * old_size)
         if np:
             blocks, entries, address_count = _pack_chunk_numpy(np, chunk, old_size, new_size, address_count)
@@ -431,20 +436,41 @@ def remove_filter(filename):
     """Delete the filter (if any) for an address database which is about to be modified"""
     if os.path.exists(filename + FILTER_SUFFIX):
         os.remove(filename + FILTER_SUFFIX)
-        print("Removed the outdated filter '{}', use --make-filter to create a new one"
+        print("Removed the outdated filter '{}', a new one will be created when it's next needed"
               .format(filename + FILTER_SUFFIX))
 
 
-def _load_filtered(filename):
+def _load_standard(filename, supplied_filters):
+    """Load a standard address database, using a filter if there is one or if it's large
+
+    :param supplied_filters: a dict of fingerprints to filters, from which any that's used is removed
+    """
     from .addressset import AddressSet
     filter_filename = filename + FILTER_SUFFIX
-    address_filter = CompactAddressSet(open(filter_filename, "rb"), is_filter=True)
-    if address_filter.filter_for != _fingerprint(filename):
-        address_filter.close()
-        # Using it regardless could cause addresses to be silently missed
-        sys.exit("'{}' doesn't match its address database, which must have changed since; either recreate it "
-                 "with create-address-db.py --make-filter, or delete it".format(filter_filename))
-    print("Using filter", filter_filename)
+    has_filter = os.path.exists(filter_filename)
+    if not supplied_filters and not has_filter and os.path.getsize(filename) < AUTO_FILTER_MIN_SIZE:
+        return AddressSet.fromfile(open(filename, "rb"))
+
+    fingerprint = _fingerprint(filename)
+    address_filter = supplied_filters.pop(fingerprint, None)
+    if not address_filter and has_filter:
+        address_filter = CompactAddressSet(open(filter_filename, "rb"), is_filter=True)
+        if address_filter.filter_for != fingerprint:
+            # Using it regardless could cause addresses to be silently missed
+            print("The address database has changed since its filter was created")
+            address_filter.close()
+            address_filter = None
+    if not address_filter:
+        if not has_filter and os.path.getsize(filename) < AUTO_FILTER_MIN_SIZE:
+            return AddressSet.fromfile(open(filename, "rb"))
+        print("Creating filter '{}' to reduce RAM usage, this is only done once ...".format(filter_filename))
+        try:
+            address_filter = create_filter(filename, DEFAULT_FILTER_BYTES)
+        except OSError as e:
+            print("warning: can't create the filter, loading the entire address database into RAM instead ({})"
+                  .format(e), file=sys.stderr)
+            return AddressSet.fromfile(open(filename, "rb"))
+    print("Using filter", address_filter.filename)
     return FilteredAddressSet(address_filter, AddressSet.fromfile(open(filename, "rb"), preload=False))
 
 
@@ -455,7 +481,7 @@ def convert_to_compact(source_filename, dest_filename, bytes_per_addr=None, filt
     """
     if os.path.exists(dest_filename) and os.path.samefile(source_filename, dest_filename):
         raise ValueError("the source and destination address databases must be different files")
-    temp_filename = dest_filename + ".partial"
+    temp_filename = "{}.{}.partial".format(dest_filename, os.getpid())
     try:
         source, _ = _open_decompressed(source_filename)
         with source:
@@ -485,6 +511,9 @@ def _load_compressed(source, filename):
         size = (AddressSet.HEADER_LEN + _index_len(config["_dbLength"]) +
                 config["_len"] * config["_bytes_per_addr"])
     temp_dir = tempfile.gettempdir()
+    if size >= AUTO_FILTER_MIN_SIZE:
+        print("notice: this will need about {:,} MiB of RAM; extracting the address database yourself "
+              "requires less, as a filter can then be used".format(size >> 20), file=sys.stderr)
     print("Decompressing '{}' to temporary folder {} ({:,} MiB) ...".format(filename, temp_dir, (size >> 20) + 1))
     if shutil.disk_usage(temp_dir).free < size:
         sys.exit("not enough free space in {}; free some up, or choose a different folder by setting the "
@@ -510,33 +539,51 @@ def _load_compressed(source, filename):
 def load_address_dbs(filenames):
     """Load one or more address databases, each being standard, compact, or compressed
 
+    Large standard databases are left on disk and have a filter loaded instead, which
+    is created if necessary. Filters are found by their name, or can be included in
+    filenames (in any order) if they're stored elsewhere.
+
     :param filenames: a file name, or a sequence of them
     :return: a set-like object which can be tested for membership of addresses
     """
-    from .addressset import AddressSet
     if isinstance(filenames, (str, os.PathLike)):
         filenames = [filenames]
-    address_sets = []
-    loaded = set()
     print("Loading address database ...")
-    for filename in filenames:
+
+    db_filenames = []
+    supplied_filters = {}
+    seen = set()
+    for filename in map(os.fspath, filenames):
         real_filename = os.path.realpath(filename)
-        if real_filename in loaded:
+        if real_filename in seen:
             print("warning: ignoring duplicate address database '{}'".format(filename), file=sys.stderr)
             continue
-        loaded.add(real_filename)
+        seen.add(real_filename)
         source, is_compressed = _open_decompressed(filename)
-        if is_compressed:
-            with source:
-                address_set = _load_compressed(source, filename)
-        elif os.path.exists(os.fspath(filename) + FILTER_SUFFIX):
-            source.close()
-            address_set = _load_filtered(os.fspath(filename))
+        with source:
+            config = _read_header(source)
+        if config.get("filter_for") and not is_compressed:
+            supplied_filters[config["filter_for"]] = CompactAddressSet(open(filename, "rb"), is_filter=True)
         else:
-            address_set = AddressSet.fromfile(source)
+            db_filenames.append((filename, is_compressed, config["version"]))
+
+    address_sets = []
+    for filename, is_compressed, version in db_filenames:
+        if is_compressed:
+            with _open_decompressed(filename)[0] as source:
+                address_set = _load_compressed(source, filename)
+        elif version == COMPACT_VERSION:
+            address_set = CompactAddressSet(open(filename, "rb"))
+        else:
+            address_set = _load_standard(filename, supplied_filters)
         address_sets.append(address_set)
-        if len(filenames) > 1:
+        if len(db_filenames) > 1:
             print("Loaded", len(address_set), "addresses from", filename)
+    if supplied_filters:
+        sys.exit("filter '{}' doesn't match any of the standard address databases specified; either it's "
+                 "outdated, or its address database is missing"
+                 .format(next(iter(supplied_filters.values())).filename))
+
     result = address_sets[0] if len(address_sets) == 1 else MultiAddressSet(address_sets)
     print("Loaded", len(result), "addresses from database ...")
     return result

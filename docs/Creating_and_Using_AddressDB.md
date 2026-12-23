@@ -44,13 +44,19 @@ It is also possible to tell the AddressDB creation script to start processing at
 
 ## Using Less RAM with a Filter
 
-If you have enough disk space for an AddressDB but not enough RAM, create a filter for it:
+An AddressDB of 1 GiB or more isn't loaded into RAM. It stays on the disk, and a much smaller filter is loaded instead. The AddressDB is only read to confirm the filter's possible matches. Results are the same as without a filter: matching addresses are never missed, and there are no extra false positives.
 
-    python create-address-db.py --make-filter addresses-BTC.db
+This is automatic. The first time that you use an AddressDB, eg: `--addressdb addresses-BTC.db`, its filter is saved in the same folder as `addresses-BTC.db.filter`. This can take several minutes for a full Bitcoin AddressDB, and is faster if NumPy is installed (`pip install numpy`). After that the filter is reused, and it's recreated if the AddressDB changes. If it can't be saved, eg: because the folder is read-only, then the entire AddressDB is loaded into RAM instead.
 
-This saves `addresses-BTC.db.filter` in the same folder. Keep the two files together, and then use `--addressdb addresses-BTC.db` as usual. The filter is found automatically, and only it needs to fit in RAM. The AddressDB itself stays on the disk, where it's only read to confirm possible matches. Results are the same as without a filter: matching addresses are never missed, and there are no extra false positives.
+If a filter is stored somewhere else, or has a different name, then include it with the AddressDB:
 
-`--filter-bytes` sets how much of each address is in the filter. These figures are for an AddressDB with 1.4 billion addresses and a dblength of 31, which by itself needs 17.2 GB of RAM:
+    python seedrecover.py --addressdb addresses-BTC.db /another/folder/addresses-BTC.db.filter
+
+You can also create a filter in advance, which lets you choose how much of each address is in it:
+
+    python create-address-db.py --make-filter addresses-BTC.db --filter-bytes 3
+
+These figures are for an AddressDB with 1.4 billion addresses and a dblength of 31, which by itself needs 17.2 GB of RAM:
 
 | `--filter-bytes` | RAM needed | Disk reads when checking 100,000 addresses per second |
 | -----------------|-----------:|------------------------------------------------------:|
@@ -61,7 +67,7 @@ This saves `addresses-BTC.db.filter` in the same folder. Keep the two files toge
 
 Leave some RAM free for everything else that's running. If the filter doesn't fit then searches become extremely slow.
 
-If the AddressDB changes, its filter has to be created again. `--update` deletes the old filter, and BTCRecover refuses to run with a filter that doesn't match its AddressDB. Filters work with standard and [multiple](#using-multiple-addressdbs) AddressDBs, but not with compact or compressed ones.
+Filters work with standard and [multiple](#using-multiple-addressdbs) AddressDBs, but not with compact or compressed ones, which need more RAM.
 
 ## Compact AddressDBs
 
@@ -77,7 +83,7 @@ The size in bytes of a compact AddressDB is about:
 
     (number of addresses x 8) + (2^dblength x 0.14)
 
-For example, 1.4 billion addresses with a dblength of 31 takes 11.5 GB instead of 17.2 GB. If this is still more RAM than you have, use a [filter](#using-less-ram-with-a-filter) instead.
+For example, 1.4 billion addresses with a dblength of 31 takes 11.5 GB instead of 17.2 GB. This is useful if you are short of disk space. It needs more RAM than a standard AddressDB with a [filter](#using-less-ram-with-a-filter), because it all has to be loaded.
 
 **Compact AddressDBs can't be updated with --update**, nor can they be converted back, and versions of BTCRecover from before this feature can't load them. If you update your AddressDBs then keep the standard one, and convert it again after each update.
 
@@ -152,7 +158,7 @@ You can find more examples of tests that use the small AddressDBs in the unit te
 
  7. For the next step, you still need to choose an address generation limit. This should be the number of unused addresses you suspect you have at the beginning of your wallet before the first one you ever used. If you're sure you used the very first address in your wallet, you can use `1` here, but if you're not so sure, you should choose a higher estimate (although it may take longer for *seedrecover.py* to run).
 
-Note that running with an AddressDB will use about the same amount of RAM as the size of the AddressDB file while it is running with an address database. (Eg: Full Bitcoin AddressDB will require about 8.5gb of RAM as of Nov 2019) See [Using Less RAM with a Filter](#using-less-ram-with-a-filter) for how to reduce this.
+Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as the size of its file while running. Larger ones need much less, see [Using Less RAM with a Filter](#using-less-ram-with-a-filter).
 
 ## Creating an AddressDB from an Address List
 

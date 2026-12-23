@@ -178,19 +178,60 @@ class TestFilter(AddressDBTestCase):
                 address_set.close()
                 address_filter.close()
 
+    def test_automatic(self):
+        address_set = self.load(self.source)  # too small to have a filter created
+        self.assertIsInstance(address_set, AddressSet)
+        self.assertFalse(os.path.exists(self.source + ".filter"))
+        with mock.patch.object(addressdb, "AUTO_FILTER_MIN_SIZE", 1):
+            for _ in range(2):  # the filter is created by the first, and reused by the second
+                address_set = self.load(self.source)
+                self.assertIsInstance(address_set, addressdb.FilteredAddressSet)
+                for address in self.addresses:
+                    self.assertIn(address, address_set)
+                address_set.close()
+                with mock.patch.object(addressdb, "create_filter", side_effect=AssertionError):
+                    self.load(self.source).close()
+
+    def test_automatic_fails(self):
+        with mock.patch.object(addressdb, "AUTO_FILTER_MIN_SIZE", 1), \
+                mock.patch.object(addressdb, "create_filter", side_effect=PermissionError):
+            address_set = self.load(self.source)
+        self.assertIsInstance(address_set, AddressSet)
+        self.assertIn(self.addresses[0], address_set)
+
+    def test_supplied(self):
+        others = self.random_addresses(100)
+        other_source = self.create_db("other.db", 256, others)
+        for source in (self.source, other_source):
+            addressdb.create_filter(source, 3).close()
+        os.rename(self.source + ".filter", self.path("moved1"))
+        os.rename(other_source + ".filter", self.path("moved2"))
+        address_set = self.load([self.path("moved2"), self.source, self.path("moved1"), other_source])
+        for member in address_set._address_sets:
+            self.assertIsInstance(member, addressdb.FilteredAddressSet)
+        for address in self.addresses + others:
+            self.assertIn(address, address_set)
+        address_set.close()
+        with self.assertRaisesRegex(SystemExit, "doesn't match any"):
+            self.load([self.source, self.path("moved2")])
+
     def test_outdated(self):
         addressdb.create_filter(self.source, 3).close()
         address_set = AddressSet.fromfile(open(self.source, "r+b"), mmap_access=mmap.ACCESS_WRITE)
-        address_set.add(self.random_addresses(1)[0])
+        new_address = self.random_addresses(1)[0]
+        address_set.add(new_address)
         address_set.close()
-        with self.assertRaisesRegex(SystemExit, "doesn't match"):
-            self.load(self.source)
+        address_set = self.load(self.source)
+        self.assertIsInstance(address_set, addressdb.FilteredAddressSet)
+        self.assertIn(new_address, address_set)
 
     def test_replaced_by_same_size(self):
         addressdb.create_filter(self.source, 3).close()
-        self.create_db("standard.db", 4096, self.random_addresses(3000))
-        with self.assertRaisesRegex(SystemExit, "doesn't match"):
-            self.load(self.source)
+        addresses = self.random_addresses(3000)
+        self.create_db("standard.db", 4096, addresses)
+        address_set = self.load(self.source)
+        for address in addresses:
+            self.assertIn(address, address_set)
 
     def test_removed_when_updating(self):
         addressdb.create_filter(self.source, 3).close()
@@ -204,7 +245,7 @@ class TestFilter(AddressDBTestCase):
 
     def test_filter_used_as_database(self):
         addressdb.create_filter(self.source, 3).close()
-        with self.assertRaisesRegex(ValueError, "only a filter"):
+        with self.assertRaisesRegex(SystemExit, "doesn't match any"):
             self.load(self.source + ".filter")
 
 
