@@ -27,6 +27,7 @@ logic itself remain in :mod:`btcrecover.btcrseed._engine`.
 import argparse
 
 from . import _engine
+from ..addressdb import AddressDBAction
 
 
 def build_parser():
@@ -37,7 +38,7 @@ def build_parser():
     parser.add_argument("--wallet-type", metavar="TYPE",        help="if not using a wallet file, the wallet type")
     parser.add_argument("--mpk",         metavar="XPUB-OR-HEX", help="if not using a wallet file, the master public key (xpub, ypub or zpub)")
     parser.add_argument("--addrs",       metavar="ADDRESS",     nargs="+", help="if not using an mpk, address(es) in the wallet")
-    parser.add_argument("--addressdb",   metavar="FILE", nargs="?", help="if not using addrs, use a full address database (default: %(const)s)", const=_engine.ADDRESSDB_DEF_FILENAME)
+    parser.add_argument("--addressdb",   metavar="FILE", nargs="*", action=AddressDBAction, help="if not using addrs, use one or more full address databases, which may be compact or compressed (default: %(const)s)", const=_engine.ADDRESSDB_DEF_FILENAME)
     parser.add_argument("--addr-limit",  type=int, metavar="COUNT", help="if using addrs or addressdb, the address generation limit")
     parser.add_argument("--addr-start-index",  type=int, metavar="COUNT", help="The index at which the addr-limit starts counting (Useful for wallets like Wasabi that may not start at zero)")
     parser.add_argument("--typos",       type=int, metavar="COUNT", help="the max number of mistakes to try (default: auto)")

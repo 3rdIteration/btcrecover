@@ -269,6 +269,15 @@ class AddressSet(object):
         config_end = header.find(b"\0", magic_len, cls.HEADER_LEN)
         assert config_end > 0
         config = ast.literal_eval(header[magic_len:config_end].decode())
+        if config["version"] == 2:
+            from .addressdb import CompactAddressSet
+            if mmap_access != mmap.ACCESS_READ:
+                raise ValueError("compact address databases can't be updated; update the original "
+                                 "(non-compact) address database and then convert it again")
+            if header_pos != 0:
+                raise ValueError("compact address databases must be at the start of their file")
+            dbfile.seek(0)
+            return CompactAddressSet(dbfile, preload)
         if config["version"] != cls.VERSION:
             raise ValueError("can't load address database version {} (only supports {})"
                              .format(config["version"], cls.VERSION))
@@ -393,7 +402,7 @@ _P2SH_PREFIX = b"\xa9\x14"
 _P2WPKH_PREFIX = b"\x00\x14"
 _P2TR_PREFIX = b"\x51\x20"
 
-def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = 0, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False):
+def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = 0, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False, bytes_per_addr = None):
     """Creates an AddressSet database and saves it to a file
 
     :param dbfilename: the file name where the database is saved (overwriting it)
@@ -404,6 +413,10 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
     :type update: bool
     :param progress_bar: True to enable the progress bar
     :type progress_bar: bool
+    :param compact: True to save in the smaller compact format, see addressdb.py
+    :type compact: bool
+    :param bytes_per_addr: the number of bytes of each address to store in a compact database
+    :type bytes_per_addr: int
     """
 
     if multiFile:
@@ -704,7 +717,11 @@ def create_address_db(dbfilename, blockdir, table_len, startBlockDate="2019-01-0
     else:
         print("\nSaving address database ...")
         dbfile.truncate(0)
-        address_set.tofile(dbfile)
+        if compact:
+            from .addressdb import write_compact
+            write_compact(address_set, dbfile, bytes_per_addr)
+        else:
+            address_set.tofile(dbfile)
         dbfile.close()
 
     # Print Timestamp that this step occured

@@ -12,7 +12,7 @@ There are two ways that an AddressDB can be generated, either through directly p
 
 I have created and uploaded AddressDatabases for some supported chains and will update them periodically.
 
-**[You can download them from my website here...](https://cryptoguide.tips/btcrecover-addressdbs/)** (You can then unzip them and use the --addressdb to include the full path and filename to tell seedrecover.py or btcrecover.py where to look)
+**[You can download them from my website here...](https://cryptoguide.tips/btcrecover-addressdbs/)** (You can then use --addressdb to include the full path and filename to tell seedrecover.py or btcrecover.py where to look. Unzipping them first is optional, see [Compressed AddressDBs](#compressed-addressdbs))
 
 ## Parameters to Manage AddressDB Size
 
@@ -41,6 +41,47 @@ It is possible to create an address database that includes only addresses for tr
 **Skipping X Number of Block Files in AddressDB Creation**
 
 It is also possible to tell the AddressDB creation script to start processing at a certain blockfile. This is helpful to speed up the processing of larger blockchains. (Eg: If you only wanted the addresses used in 2018 for Bitcoin) This is done via --first-block-file FIRST_BLOCK_FILE, with FIRST_BLOCK_FILE being the number of the block file. **This feature won't warn you if you tell it to start counting blocks AFTER the start-date if used with --blocks-startdate**
+
+## Compact AddressDBs
+
+A standard AddressDB is a hash table that is always partly empty, and which has to double in size each time it fills up. A compact AddressDB holds the same data without the empty space. It gives identical results, so there are no extra false positives. Each lookup takes slightly longer, but this is small compared to the time taken to generate the address being looked up.
+
+To convert an existing AddressDB (which can also be a .zip, .gz, .bz2 or .xz file):
+
+    python create-address-db.py --convert addresses-BTC.db --dbfilename addresses-BTC-compact.db
+
+Conversion needs very little RAM. It takes a few minutes for a full Bitcoin AddressDB if NumPy is installed (`pip install numpy`), and longer without it. You can also add `--compact` when creating a new AddressDB, though creating it still needs as much RAM as a standard one.
+
+The size in bytes of a compact AddressDB is about:
+
+    (number of addresses x 8) + (2^dblength x 0.14)
+
+If this is still too big, `--bytes-per-addr` stores less of each address. This **does** make false positives more likely, 256 times more for each byte removed. These figures are for an AddressDB with 1.4 billion addresses and a dblength of 31:
+
+| Format                          | Size     | Chance of a false positive, per address checked |
+| --------------------------------|---------:|------------------------------------------------:|
+| Standard                        | 17.2 GB  | 2 in 10^19                                      |
+| Compact                         | 11.5 GB  | 2 in 10^19                                      |
+| Compact, `--bytes-per-addr 6`   | 8.7 GB   | 1 in 10^14                                      |
+| Compact, `--bytes-per-addr 5`   | 7.3 GB   | 3 in 10^12                                      |
+
+The number of addresses checked is the number of seeds (or passwords) which pass any checksum, multiplied by the address generation limit and the number of derivation paths. 6 is reasonable for up to about a trillion addresses. Only use 5 for small searches.
+
+**Compact AddressDBs can't be updated with --update**, nor can they be converted back, and versions of BTCRecover from before this feature can't load them. If you update your AddressDBs then keep the standard one, and convert it again after each update.
+
+## Compressed AddressDBs
+
+`--addressdb` can load .zip (containing a single .db file), .gz, .bz2 and .xz files directly. A compressed file can't be searched in place, so each time you run a recovery it is decompressed to a temporary compact AddressDB, which is deleted afterwards. This needs enough free space in your temporary folder, and takes a while for large files. If you need to use a different folder, set the `TMPDIR` environment variable.
+
+If you will use an AddressDB more than once, then converting it to a compact one is better. Addresses are effectively random data which doesn't compress, so nearly all that zipping an AddressDB does is remove the same empty space.
+
+## Using Multiple AddressDBs
+
+`--addressdb` accepts any number of files, in any mix of standard, compact and compressed. An address matches if it is in any of them.
+
+    python seedrecover.py --addressdb addresses-BTC-2009-2020.db addresses-BTC-2021-2026.db
+
+This lets you split a blockchain into date ranges once (with `--blocks-startdate` and `--blocks-enddate`), and then load as many of them as will fit in RAM on each computer, instead of having a separate AddressDB for each size of computer. Every address checked has to be looked up in each file, so use a few large files rather than many small ones. An address used in several date ranges is stored in each of those files, so in total they are larger than a single AddressDB.
 
 ## Creating an AddressDB from Blockchain Data
 
@@ -99,7 +140,7 @@ You can find more examples of tests that use the small AddressDBs in the unit te
 
  7. For the next step, you still need to choose an address generation limit. This should be the number of unused addresses you suspect you have at the beginning of your wallet before the first one you ever used. If you're sure you used the very first address in your wallet, you can use `1` here, but if you're not so sure, you should choose a higher estimate (although it may take longer for *seedrecover.py* to run).
 
-Note that running with an AddressDB will use about the same amount of RAM as the size of the AddressDB file while it is running with an address database. (Eg: Full Bitcoin AddressDB will require about 8.5gb of RAM as of Nov 2019)
+Note that running with an AddressDB will use about the same amount of RAM as the size of the AddressDB file while it is running with an address database. (Eg: Full Bitcoin AddressDB will require about 8.5gb of RAM as of Nov 2019) See [Compact AddressDBs](#compact-addressdbs) for how to reduce this.
 
 ## Creating an AddressDB from an Address List
 

@@ -4000,9 +4000,8 @@ class WalletBIP39(object):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -4155,9 +4154,8 @@ class WalletSLIP39(object):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -4286,9 +4284,8 @@ class WalletCardano(WalletBIP39):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -4418,9 +4415,8 @@ class WalletPyCryptoHDWallet(WalletBIP39):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -4477,9 +4473,8 @@ class WalletEthereumValidator(WalletBIP39):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -4658,7 +4653,7 @@ class WalletBrainwallet(object):
 
         from .. import btcrseed
         # Load addresses
-        from ..addressset import AddressSet
+        from ..addressdb import load_address_dbs
 
         input_address_p2sh = False
         input_address_standard = False
@@ -4673,14 +4668,12 @@ class WalletBrainwallet(object):
                     input_address_standard = True
         else:
             print("No Addresses Provided ... ")
-            print("Loading address database ...")
 
             if not addressdb:
                 print("No AddressDB specified, trying addresses.db")
                 addressdb = "addresses.db"
 
-            self.hash160s = AddressSet.fromfile(open(addressdb, "rb"))
-            print("Loaded", len(self.hash160s), "addresses from database ...")
+            self.hash160s = load_address_dbs(addressdb)
             input_address_p2sh = True
             input_address_standard = True
 
@@ -4946,7 +4939,7 @@ class WalletRawPrivateKey(object):
 
         from .. import btcrseed
         # Load addresses
-        from ..addressset import AddressSet
+        from ..addressdb import load_address_dbs
 
         input_address_p2sh = False
         input_address_standard = False
@@ -4968,8 +4961,7 @@ class WalletRawPrivateKey(object):
                         input_address_standard = True
 
         if addressdb:
-            self.hash160s = AddressSet.fromfile(open(addressdb, "rb"))
-            print("Loaded", len(self.hash160s), "addresses from database ...")
+            self.hash160s = load_address_dbs(addressdb)
             input_address_p2sh = True
             input_address_standard = True
 

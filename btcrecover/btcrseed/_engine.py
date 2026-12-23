@@ -33,7 +33,7 @@ from typing import AnyStr, List, Optional, Sequence, Tuple, TypeVar, Union
 from .. import aezeed, btcrpass
 from .. import success_alert
 from . import cli
-from ..addressset import AddressSet
+from ..addressdb import load_address_dbs
 from lib.bitcoinlib import encoding
 from lib.cashaddress import convert, base58
 from lib.base58_tools import base58_tools
@@ -750,8 +750,9 @@ def main(argv):
         if args.addr_start_index is not None:
             create_from_params["address_start_index"] = args.addr_start_index
 
-        if args.addressdb and not os.path.isfile(args.addressdb):
-            sys.exit("file '{}' does not exist".format(args.addressdb))
+        for addressdb_filename in args.addressdb or ():
+            if not os.path.isfile(addressdb_filename):
+                sys.exit("file '{}' does not exist".format(addressdb_filename))
 
         if args.typos is not None:
             phase["typos"] = args.typos
@@ -941,9 +942,7 @@ def main(argv):
                 config_mnemonic_params["mnemonic_guess"] = " ".join("act" for i in range(args.mnemonic_length or 12))
 
         if args.addressdb:
-            print("Loading address database ...")
-            createdAddressDB = create_from_params["hash160s"] = AddressSet.fromfile(open(args.addressdb, "rb"))
-            print("Loaded", len(createdAddressDB), "addresses from database ...")
+            create_from_params["hash160s"] = load_address_dbs(args.addressdb)
 
             # Special Case where we don't know any mnemonic words (Using TokenList or PasswordList)
             # simply configure the menonic to be all invalid words...

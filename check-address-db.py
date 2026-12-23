@@ -18,7 +18,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see http://www.gnu.org/licenses/
 
-from btcrecover import addressset
+from btcrecover import addressdb
 from btcrecover import btcrseed
 import sys,argparse, atexit
 from os import path
@@ -29,7 +29,7 @@ if __name__ == "__main__":
     print("Starting CheckAddressDB", __version__)
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dbfilename",   nargs="?", default="addresses.db", help="the name of the database file (default: addresses.db)")
+    parser.add_argument("--dbfilename",   nargs="*", action=addressdb.AddressDBAction, default=["addresses.db"], const="addresses.db", help="the name of one or more database files (default: addresses.db)")
     parser.add_argument("--checkaddresses", nargs="*", help="Check whether a single address is present in the addressDB")
     parser.add_argument("--checkaddresslist", metavar="PATH", help="Check whether all of the addresses in a list file are present in the addressDB")
     parser.add_argument("--suppress-found", action="store_true",
@@ -46,12 +46,11 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    if not path.exists(args.dbfilename):
-        sys.exit("Address database file not found...")
+    for dbfilename in args.dbfilename:
+        if not path.exists(dbfilename):
+            sys.exit("Address database file '{}' not found...".format(dbfilename))
 
-    print("Loading address database ...")
-    addressdb = addressset.AddressSet.fromfile(open(args.dbfilename, "rb"))
-    print("Loaded", len(addressdb), "addresses from database ...")
+    address_set = addressdb.load_address_dbs(args.dbfilename)
 
     addresses = []
     comments = []
@@ -95,7 +94,7 @@ if __name__ == "__main__":
             #continue
             hash160 = btcrseed.WalletEthereum._addresses_to_hash160s([address]).pop()
 
-        if hash160 in addressdb:
+        if hash160 in address_set:
             found += 1
             if not args.suppress_found:
                 print(address, "Found!", comment)
