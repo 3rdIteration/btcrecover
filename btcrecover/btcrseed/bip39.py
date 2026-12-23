@@ -247,8 +247,8 @@ class WalletBIP39(WalletBIP32):
                 _engine.mnemonic_ids_guess += None,
 
         guess_len = len(_engine.mnemonic_ids_guess)
+        from .electrum import WalletElectrum2  # deferred import; electrum imports this module
         if not expected_len:  # (this is always explicitly specified for Electrum 2 seeds)
-            from .electrum import WalletElectrum2  # deferred import; electrum imports this module
             assert not isinstance(self, WalletElectrum2), "WalletBIP39._config_mnemonic: expected_len is specified for WalletElectrum2 objects"
             if guess_len < 12:
                 expected_len = 12

@@ -285,6 +285,31 @@ class TestAezeedModule(unittest.TestCase):
         self.assertEqual(count, 1)
 
 
+class TestMissingWordsWithKnownLength(unittest.TestCase):
+    """A guess shorter than an explicitly specified mnemonic length must be accepted"""
+
+    def missing_word_tester(self, wallet_class, mnemonic, expected_len):
+        guess = mnemonic.split()[:-1]
+        # An address is only given here to avoid being prompted for one
+        wallet = wallet_class.create_from_params(
+            addresses=["1Hp6UXuJjzt9eSBa9LhtW97KPb44bq4CAQ"], address_limit=1)
+        wallet.config_mnemonic(" ".join(guess), lang="en", expected_len=expected_len)
+        self.assertEqual(btcrseed.num_inserts, expected_len - len(guess))
+        self.assertEqual(btcrseed.num_deletes, 0)
+
+    def test_bip39(self):
+        self.missing_word_tester(btcrseed.WalletBIP39, "abandon " * 11 + "about", 12)
+
+    def test_electrum2(self):
+        self.missing_word_tester(
+            btcrseed.WalletElectrum2,
+            "eagle pair eager human cage forget pony fall robot vague later bright acid", 13)
+
+    def test_aezeed(self):
+        # aezeed always specifies a length of 24 words
+        self.missing_word_tester(btcrseed.WalletAezeed, "abandon " * 24, 24)
+
+
 class TestRecoveryFromWallet(unittest.TestCase):
 
     @classmethod
