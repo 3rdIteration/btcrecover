@@ -5,19 +5,11 @@
 # ("Wallet Python Package Requirements") for the per-wallet-type list.
 #
 # secp256k1 elliptic-curve operations are provided by btcrecover.crypto_backends,
-# which prefers coincurve, falls back to wallycore, and finally to a bundled
-# pure-Python implementation. Install at least one of the two C-backed libraries
-# below; if neither is present, BTCRecover still works via the slow pure-Python
-# fallback (and prints a warning).
-# coincurve per-Python-version pins, matched to the available prebuilt wheels:
-#   < 3.13 : coincurve 20.0.0 has wheels (cp38-cp312)
-#   3.13   : only coincurve 21.0.0 has a wheel (cp313)
-#   >= 3.14: no coincurve wheel exists, so it is intentionally omitted here and
-#            BTCRecover falls back to the wallycore backend instead.
-coincurve==20.0.0; python_version < '3.13'
-coincurve==21.0.0; python_version >= '3.13' and python_version < '3.14'
+# which prefers wallycore, falls back to coincurve, and finally to a bundled
+# pure-Python implementation. BTCRecover still works without either of the two
+# C-backed libraries, but it is much slower (and prints a warning).
 # wallycore has no Python 3.15 wheel yet, and building it needs swig and autotools
-# (and fails on macOS), so 3.15 uses the slower pure-Python fallback for now.
+# (and fails on macOS), so 3.15 uses the pure-Python fallback for now.
 wallycore>=1.0.0; python_version < '3.15'
 # pycryptodome provides fast AES, ChaCha20-Poly1305, and keccak (keccak is
 # needed for Ethereum address derivation). The bundled pure-Python fallback

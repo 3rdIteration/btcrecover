@@ -40,9 +40,24 @@ Never install from piecemeal file downloads; require full repo checkout or zip.
 
 ## Step 2 – Install
 
-> **Use Python 3.13 if you can.** Python 3.11–3.13 ship pre-built `coincurve`
-> wheels (fastest backend). Python 3.14 uses `wallycore` instead (about as fast), and
-> 3.15 uses the much slower pure-Python fallback. See `docs/INSTALL.md`.
+**Check the Python version first** with `python3 --version`:
+
+* **3.11, 3.12, 3.13 or 3.14:** use the main block below as it is. This covers Ubuntu
+  24.04 (3.12) and 26.04 (3.14).
+* **3.15 or later:** use Python 3.13 instead, as 3.15 is around 100× slower and supports
+  fewer wallets. On Ubuntu LTS, make these two changes to the main block. deadsnakes is a
+  third-party PPA, so tell the user that:
+
+  ```bash
+  # Use in place of the "apt install" line
+  sudo add-apt-repository -y ppa:deadsnakes/ppa
+  sudo apt install -y python3.13 python3.13-venv python3.13-tk python3.13-dev build-essential libffi-dev git
+
+  # Use in place of "python3 -m venv venv"
+  python3.13 -m venv venv
+  ```
+
+  Never replace or remove the system's own Python.
 
 Hand over this block whole — do not drop packages from the apt line or skip the
 validation. `python3-tk` (seedrecover's GUI prompts) and `libffi-dev` (builds
@@ -89,12 +104,13 @@ After base install, add extras only when needed:
 * Cosmos/Polkadot/Solana/Tezos/Tron/Avalanche/Secret/Elrond:
   `pip install py-crypto-hd-wallet`
 
-Use `requirements-full.txt` for multi-package installs or unclear wallet type.
+Use `requirements-full.txt` for multi-package installs or unclear wallet type. It compiles
+a few packages, so first run `sudo apt install -y build-essential python3-dev`.
 
-> **Python 3.14+ note:** on 3.14 and later, `requirements-full.txt` skips `bip-utils`,
-> `py_crypto_hd_wallet`, `slip10` and `stellar_sdk`, because they need `coincurve`,
-> which has no wheel there yet. If the wallet type needs one of them, use Python 3.13.
-> See `docs/INSTALL.md` ("Python 3.14 and coincurve").
+> **Python 3.15 note:** `requirements-full.txt` skips `bip-utils` and
+> `py_crypto_hd_wallet` on 3.15, because their dependencies have no packages there yet.
+> For Avalanche, Cosmos, Hedera, MultiversX (Elrond), Polkadot,
+> Secret Network, Solana, Tezos and Tron, use Python 3.11 to 3.14.
 
 ## Step 5 – Optional GPU mode (CUDA/OpenCL)
 

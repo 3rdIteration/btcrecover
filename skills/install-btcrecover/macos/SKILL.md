@@ -47,7 +47,7 @@ If both work, skip install. Also check `./btcrecover/` and `./btcrecover-master/
 ## Step 2 – Install
 
 > **Use Python 3.13, installed as `python@3.13`.** Plain `brew install python` installs
-> the newest Python (currently 3.15), which has no `coincurve` or `wallycore` wheel. The
+> the newest Python (currently 3.15), which has no `wallycore` wheel. The
 > steps below are run in BTCRecover's CI on macOS.
 
 ```bash
@@ -81,7 +81,7 @@ Homebrew):
 python3 -m pip install -r requirements-full.txt
 ```
 
-If pip tries to build `coincurve` or `wallycore` from source, the virtual environment is
+If pip tries to build `wallycore` or `coincurve` from source, the virtual environment is
 using the wrong Python. Check with `python3 --version`, then recreate it with
 `python3.13 -m venv venv`.
 
@@ -98,10 +98,10 @@ After base install, add extras only when needed:
 
 Use `requirements-full.txt` for multi-package installs or unclear wallet type.
 
-> **Python 3.14+ note:** on 3.14 and later, `requirements-full.txt` skips `bip-utils`,
-> `py_crypto_hd_wallet`, `slip10` and `stellar_sdk`, because they need `coincurve`,
-> which has no wheel there yet. If the wallet type needs one of them, use Python 3.13.
-> See `docs/INSTALL.md` ("Python 3.14 and coincurve").
+> **Python 3.15 note:** `requirements-full.txt` skips `bip-utils` and
+> `py_crypto_hd_wallet` on 3.15, because their dependencies have no packages there yet.
+> For Avalanche, Cosmos, Hedera, MultiversX (Elrond), Polkadot,
+> Secret Network, Solana, Tezos and Tron, use Python 3.11 to 3.14.
 
 ## Step 5 – Validate
 

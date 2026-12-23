@@ -75,7 +75,7 @@ except:
 from btcrecover.aes_backends import AES, chacha20_poly1305_new
 
 # secp256k1 public-key operations are provided by btcrecover.crypto_backends,
-# which prefers coincurve, falls back to wallycore, and finally to a bundled
+# which prefers wallycore, falls back to coincurve, and finally to a bundled
 # pure-Python implementation (emitting a warning when the slow path is used).
 from btcrecover.crypto_backends import (
     privkey_to_pubkey,

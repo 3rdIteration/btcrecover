@@ -37,14 +37,6 @@ WALLET_DIR = os.path.join(REPO, "btcrecover", "test", "test-wallets")
 PY = sys.executable
 
 
-def can_load_coincurve():
-    try:
-        import coincurve  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
 def can_load_protobuf():
     # Loading a bitcoinj wallet requires the generated protobuf module, which in
     # turn requires the (optional) protobuf runtime.
@@ -150,7 +142,6 @@ class Test01SeedrecoverCli(CliTestBase):
             "--addr-limit", "4", "--mnemonic", ETH_MNEMONIC],
             must_contain=["found"])
 
-    @unittest.skipUnless(can_load_coincurve(), "requires coincurve")
     @unittest.skipUnless(can_load_py_crypto_hd_wallet(), "requires py_crypto_hd_wallet")
     def test_solana_found(self):
         self.run_cli("seedrecover.py", self.base + [
