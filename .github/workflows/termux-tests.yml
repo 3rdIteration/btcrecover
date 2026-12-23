@@ -99,7 +99,13 @@ jobs:
       - name: Install dependencies
         run: |
           /entrypoint.sh pkg install -y python git autoconf automake build-essential libtool pkg-config llvm lld rust swig libsodium
-          /entrypoint.sh bash -c "export ANDROID_API_LEVEL=24 && export SODIUM_INSTALL=system && pip install maturin --no-binary maturin && pip install py-sr25519-bindings==0.2.3 --no-build-isolation && grep -viE 'wallycore|bip-utils|py_crypto_hd_wallet|slip10|stellar_sdk' requirements-full.txt | pip install -r /dev/stdin"
+          # cryptography is excluded: it builds from source on Termux/aarch64 and
+          # its Rust openssl-sys dependency only supports OpenSSL <= 3.x, whereas
+          # Termux now ships OpenSSL 4.x, so the build aborts. cryptography is an
+          # optional dependency here (only used for passlib TOTP key encryption,
+          # which BTCRecover's recovery code and tests never exercise), so it is
+          # safe to skip on this platform.
+          /entrypoint.sh bash -c "export ANDROID_API_LEVEL=24 && export SODIUM_INSTALL=system && pip install maturin --no-binary maturin && pip install py-sr25519-bindings==0.2.3 --no-build-isolation && grep -viE 'wallycore|bip-utils|py_crypto_hd_wallet|slip10|stellar_sdk|cryptography' requirements-full.txt | pip install -r /dev/stdin"
       - name: Install wallycore (optional, may fail to build from source on some platforms)
         continue-on-error: true
         run: /entrypoint.sh pip install wallycore==1.5.2
