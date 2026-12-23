@@ -153,40 +153,43 @@ class WalletBIP39(object):
         return self._return_verified_password_or_false_opencl(mnemonic_ids_list) if (self.opencl and not isinstance(self.opencl_algo,int)) \
           else self._return_verified_password_or_false_cpu(mnemonic_ids_list)
 
+    # The passphrases as salts for PBKDF2, normalized as BIP39 or Electrum do it
+    def _passwords_to_salts(self, passwords):
+        if type(self.btcrseed_wallet) is btcrecover.btcrseed.WalletElectrum2:
+            prefix = "electrum"
+            l_normalize = self.btcrseed_wallet._normalize_passphrase
+        else:
+            prefix = "mnemonic"
+            l_normalize = functools.partial(normalize, "NFKD")
+        return ((prefix + l_normalize(p)).encode("utf_8", "ignore") for p in passwords)
+
     # This is the time-consuming function executed by worker thread(s). It returns a tuple: if a password
     # is correct return it, else return False for item 0; return a count of passwords checked for item 1
     def _return_verified_password_or_false_cpu(self, passwords):
-        # Convert Unicode strings (lazily) to normalized UTF-8 bytestrings
-        passwords = map(lambda p: normalize("NFKD", p).encode("utf_8", "ignore"), passwords)
+        passwords = list(passwords)
 
         # Hoist loop-invariant checks out of the per-candidate loop
-        l_is_electrum = type(self.btcrseed_wallet) is btcrecover.btcrseed.WalletElectrum2
         l_is_xlm      = type(self.btcrseed_wallet) is btcrecover.btcrseed.WalletXLM
-        l_salt_prefix = b"electrum" if l_is_electrum else b"mnemonic"
         l_mnemonic    = self._mnemonic.encode()
         l_verify_seed = self.btcrseed_wallet._verify_seed
 
-        for count, password in enumerate(passwords, 1):
-            seed_bytes = _engine.pbkdf2_hmac("sha512", l_mnemonic, l_salt_prefix + password, 2048)
+        for count, salt in enumerate(self._passwords_to_salts(passwords), 1):
+            seed_bytes = _engine.pbkdf2_hmac("sha512", l_mnemonic, salt, 2048)
 
             if not l_is_xlm:
                 seed_bytes = hmac.new(b"Bitcoin seed", seed_bytes, hashlib.sha512).digest()
 
             if l_verify_seed(seed_bytes):
-                return password.decode("utf_8", "replace"), count
+                return passwords[count - 1], count
 
         return False, count
 
-    def _return_verified_password_or_false_opencl(self, arg_passwords):
-        # Materialize the encoded list once (the old code re-encoded the whole
-        # batch after the kernel call just to zip the results back together).
-        passwords = [normalize("NFKD", p).encode("utf_8", "ignore") for p in arg_passwords]
+    def _return_verified_password_or_false_opencl(self, passwords):
+        passwords = list(passwords)
 
         # Hoist loop-invariant checks out of the per-candidate loop
-        l_is_electrum = type(self.btcrseed_wallet) is btcrecover.btcrseed.WalletElectrum2
         l_is_xlm      = type(self.btcrseed_wallet) is btcrecover.btcrseed.WalletXLM
-        l_salt_prefix = b"electrum" if l_is_electrum else b"mnemonic"
-        salt_list     = [l_salt_prefix + password for password in passwords]
+        salt_list     = list(self._passwords_to_salts(passwords))
 
         clResult = self.opencl_algo.cl_pbkdf2_saltlist(self.opencl_context_pbkdf2_sha512, self._mnemonic.encode(), salt_list, 2048, 64)
 
@@ -205,7 +208,7 @@ class WalletBIP39(object):
                 seed_bytes = result
 
             if l_verify_seed(seed_bytes):
-                return password.decode("utf_8", "replace"), count
+                return password, count
 
         return False, count
 
@@ -337,15 +340,15 @@ class WalletSLIP39(object):
 
         self.btcrseed_wallet._checksum_ratio = 1
 
-        # OpenCL feasibility for the slip39.cl kernel: it pre-filters
-        # candidates with the SLIP-39 master-secret checksum, which
-        # requires non-extendable shares whose decrypted master secret
-        # follows the spec layout (secret || checksum || e || uuid, with
-        # secret >= 16 bytes, so ciphertext >= 22).
-        self._slip39_opencl_ok = False
+        self._prepare_opencl()
+
+    # Work out the inputs of the slip39.cl kernel, which are the same for
+    # every passphrase
+    def _prepare_opencl(self):
         ciphertext = self._ems.ciphertext
-        if (not self._ems.extendable and len(ciphertext) % 2 == 0
-                and 22 <= len(ciphertext) <= 64):
+        # The kernel handles at most one PBKDF2-SHA256 block per half
+        self._slip39_opencl_ok = len(ciphertext) <= 64
+        if self._slip39_opencl_ok:
             from shamir_mnemonic.constants import (
                 BASE_ITERATION_COUNT,
                 CUSTOMIZATION_STRING_ORIG,
@@ -354,15 +357,17 @@ class WalletSLIP39(object):
             )
             from shamir_mnemonic.utils import bits_to_bytes
 
-            salt0 = CUSTOMIZATION_STRING_ORIG + self._ems.identifier.to_bytes(
-                bits_to_bytes(ID_LENGTH_BITS), "big"
-            )
+            if self._ems.extendable:
+                salt0 = b""
+            else:
+                salt0 = CUSTOMIZATION_STRING_ORIG + self._ems.identifier.to_bytes(
+                    bits_to_bytes(ID_LENGTH_BITS), "big"
+                )
             self._opencl_salt = salt0 + ciphertext
             self._opencl_iters = (
                 BASE_ITERATION_COUNT << self._ems.iteration_exponent
             ) // ROUND_COUNT
             self._opencl_half = len(ciphertext) // 2
-            self._slip39_opencl_ok = True
 
     def __setstate__(self, state):
         # (re-)load the required libraries after being unpickled
@@ -399,13 +404,13 @@ class WalletSLIP39(object):
         return False, count
 
     # The OpenCL path runs the passphrase-dependent SLIP-39 KDF (4 Feistel
-    # rounds of PBKDF2-SHA256) on the GPU via the slip39.cl kernel, which
-    # pre-filters candidates with the master-secret checksum; only the
-    # ~1-in-65536 survivors are re-derived and verified on the CPU.
+    # rounds of PBKDF2-SHA256) on the GPU via the slip39.cl kernel. Every
+    # passphrase gives a valid master secret, so each one is then checked
+    # against the addresses on the CPU.
     def _return_verified_password_or_false_opencl(self, arg_passwords):
         if isinstance(self.opencl_algo, int):
-            # opencl_helpers rejected this share set (extendable workspace
-            # or non-spec master-secret layout); fall back to CPU.
+            # opencl_helpers rejected this share set (master secret too
+            # long for the kernel); fall back to CPU.
             return self._return_verified_password_or_false_cpu(arg_passwords)
 
         # Convert Unicode strings to normalized UTF-8 bytestrings once;
@@ -417,20 +422,19 @@ class WalletSLIP39(object):
         if any(len(p) > 128 for p in passwords):
             return self._return_verified_password_or_false_cpu(arg_passwords)
 
-        hits = self.opencl_algo.cl_slip39(
+        master_secrets = self.opencl_algo.cl_slip39(
             self.opencl_context_slip39,
             passwords,
             self._opencl_salt,
             self._opencl_iters,
             self._opencl_half,
         )
-        for count in hits:
-            master_secret = self._ems.decrypt(passwords[count])
+        for count, master_secret in enumerate(master_secrets, 1):
             seed_bytes = hmac.new(
                 b"Bitcoin seed", master_secret, hashlib.sha512
             ).digest()
             if self.btcrseed_wallet._verify_seed(seed_bytes):
-                return arg_passwords[count], count + 1
+                return arg_passwords[count - 1], count
 
         return False, len(arg_passwords)
 

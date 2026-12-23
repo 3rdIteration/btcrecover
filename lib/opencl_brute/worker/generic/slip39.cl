@@ -6,18 +6,17 @@
     the 4 Feistel rounds of the SLIP-39 cipher -- each round being
     PBKDF2-HMAC-SHA256 with password = [round]||passphrase,
     salt = customization||identifier||r_half, iters = (10000 << e) / 4
-    and dkLen = half the EMS -- then validates the recovered master
-    secret's 2-byte checksum and writes a single flag word.
+    and dkLen = half the EMS -- and writes the recovered master secret.
+    SLIP-39 has no way to tell a wrong passphrase from the right one (each
+    gives a valid master secret), so the host has to check every result.
 
     Requires:
       - sha256.cl compiled before this file (provides k_sha256),
       - wordSize == 4 buffer structs from specifySHA2(256, ...),
-      - non-extendable shares (the checksum filter is the whole point of
-        the kernel), EMS half-length <= 32 bytes (master secret <= 58),
-        passphrase <= 128 bytes, and a customization string of at most
-        16 bytes (the SLIP-39 "SLIP-39" + 2-byte identifier is 9).
-      - the host only reads back the flag word; survivors are fully
-        re-derived on the CPU (roughly 1 in 65536 candidates).
+      - EMS half-length <= 32 bytes, passphrase <= 128 bytes, and a
+        customization string of at most 16 bytes ("shamir" + 2-byte
+        identifier is 8; extendable shares have none).
+      - an output buffer that holds the whole master secret.
 
     Originally created for BTCRecover by Stephen Rothery, available at
     https://github.com/3rdIteration/btcrecover
@@ -300,22 +299,16 @@ __kernel void slip39_decrypt(__global inbuf *inbuffer, __global const saltbuf *s
         }
     }
 
-    // ---- master_secret = r || l; validate its 2-byte checksum ----
+    // ---- master_secret = r || l, packed little-endian for the host ----
     uchar ms[64];
-    for (unsigned int j = 0; j < half_len; j++)
+    for (unsigned int j = 0; j < 64; j++)
+        ms[j] = 0;
+    for (unsigned int j = 0; j < half_len; j++) {
         ms[j] = r[j];
-    for (unsigned int j = 0; j < half_len; j++)
         ms[half_len + j] = l[j];
-    const unsigned int secret_len = 2 * half_len - 6;
-
-    word dig[8];
-    for (unsigned int j = 0; j < 8; j++)
-        dig[j] = iv[j];
-    sha256_pad_hash(dig, ms, secret_len, (unsigned long)secret_len * 8ul, dig);
-
-    word flag = 0;
-    if (be_byte(dig, 0) == ms[secret_len] &&
-        be_byte(dig, 1) == ms[secret_len + 1])
-        flag = 1;
-    outbuffer[idx].buffer[0] = flag;
+    }
+    word out[16];
+    pack_le(ms, out);
+    for (unsigned int j = 0; j < (2 * half_len + 3) / 4; j++)
+        outbuffer[idx].buffer[j] = out[j];
 }

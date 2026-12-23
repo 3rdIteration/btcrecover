@@ -235,46 +235,44 @@ class WalletBither(object):
     @classmethod
     def load_from_filename(cls, wallet_filename):
         import sqlite3
-        wallet_conn = sqlite3.connect(wallet_filename)
-
         is_bitcoinj_compatible  = None
         e1 = None
-        # Try to find an encrypted loose key first; they're faster to check
-        try:
-            wallet_cur = wallet_conn.execute("SELECT encrypt_private_key FROM addresses LIMIT 1")
-            key_data   = wallet_cur.fetchone()
-            if key_data:
-                key_data = key_data[0]
-                is_bitcoinj_compatible = True  # if found, the KDF & encryption are bitcoinj compatible
-            else:
-                e1 = "no encrypted keys present in addresses table"
-        except sqlite3.OperationalError as e:
-            # Python unbinds an "except ... as" name when the block ends, so the
-            # message must be copied out for the ValueError raised further below.
-            e1 = str(e)
-            if e1.startswith("no such table"):
-                key_data = None
-            else: raise  # unexpected error
-
-        if not key_data:
-            # Newer wallets w/o loose keys have a password_seed table with a single row
+        with contextlib.closing(sqlite3.connect(wallet_filename)) as wallet_conn:
+            # Try to find an encrypted loose key first; they're faster to check
             try:
-                wallet_cur = wallet_conn.execute("SELECT password_seed FROM password_seed LIMIT 1")
+                wallet_cur = wallet_conn.execute("SELECT encrypt_private_key FROM addresses LIMIT 1")
                 key_data   = wallet_cur.fetchone()
-            except sqlite3.OperationalError as e2:
-                raise ValueError("Not a Bither wallet: {}, {}".format(e1, e2))  # it might be an mSIGNA wallet
+                if key_data:
+                    key_data = key_data[0]
+                    is_bitcoinj_compatible = True  # if found, the KDF & encryption are bitcoinj compatible
+                else:
+                    e1 = "no encrypted keys present in addresses table"
+            except sqlite3.OperationalError as e:
+                # Python unbinds an "except ... as" name when the block ends, so the
+                # message must be copied out for the ValueError raised further below.
+                e1 = str(e)
+                if e1.startswith("no such table"):
+                    key_data = None
+                else: raise  # unexpected error
+
             if not key_data:
-                error_exit("can't find an encrypted key or password seed in the Bither wallet")
-            key_data = key_data[0]
+                # Newer wallets w/o loose keys have a password_seed table with a single row
+                try:
+                    wallet_cur = wallet_conn.execute("SELECT password_seed FROM password_seed LIMIT 1")
+                    key_data   = wallet_cur.fetchone()
+                except sqlite3.OperationalError as e2:
+                    raise ValueError("Not a Bither wallet: {}, {}".format(e1, e2))  # it might be an mSIGNA wallet
+                if not key_data:
+                    error_exit("can't find an encrypted key or password seed in the Bither wallet")
+                key_data = key_data[0]
 
         # Create a bitcoinj wallet (which loads required libraries); we may or may not actually use it
         from .bitcoinj import WalletBitcoinj  # deferred import; keeps registration order
         bitcoinj_wallet = WalletBitcoinj(loading=True)
 
         # key_data is forward-slash delimited; it contains an optional pubkey hash, an encrypted key, an IV, a salt
-        key_data = key_data.split("/")
-        if len(key_data) == 1:
-            key_data = key_data.split(":")  # old Bither wallets used ":" as the delimiter
+        # old Bither wallets used ":" as the delimiter
+        key_data = key_data.split("/" if "/" in key_data else ":")
         pubkey_hash = key_data.pop(0) if len(key_data) == 4 else None
         if len(key_data) != 3:
             error_exit("unrecognized Bither encrypted key format (expected 3-4 slash-delimited elements, found {})"
@@ -285,7 +283,7 @@ class WalletBither(object):
         # The first salt byte is optionally a flags byte
         salt = base64.b16decode(salt, casefold=True)
         if len(salt) == 9:
-            flags = ord(salt[0])
+            flags = salt[0]
             salt  = salt[1:]
         else:
             flags = 1  # this is the is_compressed flag; if not present it defaults to compressed

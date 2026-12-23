@@ -705,34 +705,33 @@ class WalletMsigna(object):
     def load_from_filename(cls, wallet_filename):
         # Find the one keychain to test passwords against or exit trying
         import sqlite3
-        wallet_conn = sqlite3.connect(wallet_filename)
-        wallet_conn.row_factory = sqlite3.Row
-        select = "SELECT * FROM Keychain"
-        try:
-            # _engine.args may be absent entirely (library use), or present but without
-            # msigna_keychain (unit tests, or another wallet type's arg parse).
-            msigna_keychain = getattr(getattr(_engine, "args", None), "msigna_keychain", None)
-            if msigna_keychain:
-                wallet_cur = wallet_conn.execute(select + " WHERE name LIKE '%' || ? || '%'", (msigna_keychain,))
-            else:
-                wallet_cur = wallet_conn.execute(select)
-        except sqlite3.OperationalError as e:
-            if str(e).startswith("no such table"):
-                raise ValueError("Not an mSIGNA wallet: " + str(e))  # it might be a Bither or Bitcoin Core wallet
-            else:
-                raise# unexpected error
-        keychain = wallet_cur.fetchone()
-        if not keychain:
-            error_exit("no such keychain found in the mSIGNA vault")
-        keychain_extra = wallet_cur.fetchone()
-        if keychain_extra:
-            print("Multiple matching keychains found in the mSIGNA vault:", file=sys.stderr)
-            print("  ", keychain["name"])
-            print("  ", keychain_extra["name"])
-            for keychain_extra in wallet_cur:
+        with contextlib.closing(sqlite3.connect(wallet_filename)) as wallet_conn:
+            wallet_conn.row_factory = sqlite3.Row
+            select = "SELECT * FROM Keychain"
+            try:
+                # _engine.args may be absent entirely (library use), or present but without
+                # msigna_keychain (unit tests, or another wallet type's arg parse).
+                msigna_keychain = getattr(getattr(_engine, "args", None), "msigna_keychain", None)
+                if msigna_keychain:
+                    wallet_cur = wallet_conn.execute(select + " WHERE name LIKE '%' || ? || '%'", (msigna_keychain,))
+                else:
+                    wallet_cur = wallet_conn.execute(select)
+            except sqlite3.OperationalError as e:
+                if str(e).startswith("no such table"):
+                    raise ValueError("Not an mSIGNA wallet: " + str(e))  # it might be a Bither or Bitcoin Core wallet
+                else:
+                    raise# unexpected error
+            keychain = wallet_cur.fetchone()
+            if not keychain:
+                error_exit("no such keychain found in the mSIGNA vault")
+            keychain_extra = wallet_cur.fetchone()
+            if keychain_extra:
+                print("Multiple matching keychains found in the mSIGNA vault:", file=sys.stderr)
+                print("  ", keychain["name"])
                 print("  ", keychain_extra["name"])
-            error_exit("use --msigna-keychain NAME to specify a specific keychain")
-        wallet_conn.close()
+                for keychain_extra in wallet_cur:
+                    print("  ", keychain_extra["name"])
+                error_exit("use --msigna-keychain NAME to specify a specific keychain")
 
         privkey_ciphertext = keychain["privkey_ciphertext"]
         if len(privkey_ciphertext) == 32:

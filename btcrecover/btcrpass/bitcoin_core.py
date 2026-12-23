@@ -140,17 +140,16 @@ class WalletBitcoinCore(object):
         if not mkey:
             #It may be a more modern wallet file
             import sqlite3
-            wallet_conn = sqlite3.connect(wallet_filename)
-            try:
-                for key, value in wallet_conn.execute('SELECT * FROM main'):
-                    if b"\x04mkey\x01\x00\x00\x00" in key:
-                        mkey = value
-            except sqlite3.OperationalError as e:
-                if str(e).startswith("no such table"):
-                    raise ValueError("Not an Bitcoin Core wallet: " + str(e))  # it might be a Bither or Msigna Core wallet
-                else:
-                    raise  # unexpected error
-            wallet_conn.close()
+            with contextlib.closing(sqlite3.connect(wallet_filename)) as wallet_conn:
+                try:
+                    for key, value in wallet_conn.execute('SELECT * FROM main'):
+                        if b"\x04mkey\x01\x00\x00\x00" in key:
+                            mkey = value
+                except sqlite3.OperationalError as e:
+                    if str(e).startswith("no such table"):
+                        raise ValueError("Not an Bitcoin Core wallet: " + str(e))  # it might be a Bither or Msigna Core wallet
+                    else:
+                        raise  # unexpected error
 
         if not mkey:
             if force_purepython:

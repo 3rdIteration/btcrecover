@@ -251,7 +251,9 @@ class WalletMetamask(object):
 
             # Return True if
             if re.search(b"\"type\"|version|mnemonic", unencrypted_block):
-                if self._savepossiblematches:
+                if not self._savepossiblematches:
+                    return unencrypted_block.isascii()
+                else:
                     try:
                         with open('possible_passwords.log', 'a') as logfile:
                             logfile.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +

@@ -101,15 +101,15 @@ class WalletCardano(WalletBIP39):
     # This is the time-consuming function executed by worker thread(s). It returns a tuple: if a password
     # is correct return it, else return False for item 0; return a count of passwords checked for item 1
     def _return_verified_password_or_false_cpu(self, arg_passwords):
-        # Convert Unicode strings (lazily) to normalized UTF-8 bytestrings
-        passwords = map(lambda p: normalize("NFKD", p).encode("utf_8", "ignore"), arg_passwords)
+        passwords = [normalize("NFKD", p).encode("utf_8", "ignore") for p in arg_passwords]
 
         _derive_seed_list = self.btcrseed_wallet._derive_seed(self._mnemonic.split(" "), passwords)
 
         for derivation_type, derived_seed, salt in _derive_seed_list:
             if self.btcrseed_wallet._verify_seed(derivation_type, derived_seed, salt):
 
-                return salt.decode(), arg_passwords.index(salt.decode())+1  # found it
+                index = passwords.index(salt)
+                return arg_passwords[index], index + 1  # found it
 
         return False, len(arg_passwords)
 
@@ -156,7 +156,8 @@ class WalletCardano(WalletBIP39):
 
         for (password, derivationType, masterkey) in rootKeys:
             if self.btcrseed_wallet._verify_seed(derivationType, masterkey, password):
-                return password.decode(), arg_passwords.index(password.decode()) + 1  # found it
+                index = passwords.index(password)
+                return arg_passwords[index], index + 1  # found it
 
         return False, len(arg_passwords)
 

@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # (c) B. Kerler 2018-2021
 # MIT License
+import hashlib
 import os
 from hashlib import pbkdf2_hmac
 from binascii import unhexlify
@@ -711,6 +712,19 @@ def concat(ll):
     return [obj for lval in ll for obj in lval]
 
 
+def shorten_passwords(passwords, hash_name):
+    """Return equivalent passwords for PBKDF2 that fit in one block of the hash.
+
+    PBKDF2 uses the password as the key of HMAC, which replaces a longer key by its hash
+    (RFC 2104). Doing that here means that the kernels work with passwords of any length.
+    """
+    block_size = hashlib.new(hash_name).block_size
+    return [
+        p if len(p) <= block_size else hashlib.new(hash_name, p).digest()
+        for p in passwords
+    ]
+
+
 class opencl_algos:
     def __init__(
         self,
@@ -961,7 +975,8 @@ class opencl_algos:
                 dklen.to_bytes(4, "little"),
             )  # ! iters, dklen are always ints
 
-        result = concat(self.opencl_ctx.run(bufStructs, func, iter(passwordlist), salt))
+        passwords = shorten_passwords(passwordlist, bufStructs.hash_name)
+        result = concat(self.opencl_ctx.run(bufStructs, func, iter(passwords), salt))
         if dklen != self.max_out_bytes:
             # We may have made more space for a multiple of the digest size
             result = [hexRes[:dklen] for hexRes in result]
@@ -969,6 +984,7 @@ class opencl_algos:
 
     def cl_pbkdf2_init(self, rtype, saltlen, dklen):
         bufStructs = buffer_structs()
+        bufStructs.hash_name = rtype
         if rtype == "md5":
             self.max_out_bytes = bufStructs.specifyMD5(128, saltlen, dklen)
             # hmac is defined in with pbkdf2, as a kernel function
@@ -1035,6 +1051,7 @@ class opencl_algos:
                 (dklen).to_bytes(4, "little"),
             )  # ! iters, dklen are always ints
 
+        password, = shorten_passwords([password], bufStructs.hash_name)
         result = concat(
             self.opencl_ctx.run_saltlist(bufStructs, func, iter(saltlist), password)
         )
@@ -1045,6 +1062,9 @@ class opencl_algos:
 
     def cl_pbkdf2_saltlist_init(self, type, pwdlen, dklen, fast=False):
         bufStructs = buffer_structs()
+        bufStructs.hash_name = type
+        # A longer password gets shortened to at most one block
+        pwdlen = min(pwdlen, hashlib.new(type).block_size)
         if type == "md5":
             self.max_out_bytes = bufStructs.specifyMD5(
                 max_in_bytes=128,
@@ -1105,24 +1125,22 @@ class opencl_algos:
     # SLIP-39 passphrase recovery (see slip39.cl). One work item per candidate
     # passphrase; the (passphrase-independent) encrypted master secret is
     # passed through the fixed salt buffer as customization||EMS. The kernel
-    # returns a single flag word per candidate, set when the recovered master
-    # secret's checksum validates.
+    # returns the master secret that each candidate decrypts to.
 
-    def cl_slip39_init(self, pwdlen, saltlen):
+    def cl_slip39_init(self, pwdlen, saltlen, secretlen):
         bufStructs = buffer_structs()
         self.max_out_bytes = bufStructs.specifySHA2(
             hashDigestSize_bits=256,
             max_in_bytes=pwdlen,
             max_salt_bytes=saltlen,
-            dklen=4,
+            dklen=secretlen,
             max_password_bytes=32,
         )
         prg = self.opencl_ctx.compile(bufStructs, "sha256.cl", "slip39.cl")
         return [prg, bufStructs]
 
     def cl_slip39(self, ctx, passwords, salt, iters, half_len):
-        """Returns the indexes of passwords whose SLIP-39 decryption
-        produces a checksum-valid master secret (expected: ~1 in 65536)."""
+        """Returns the master secret that each password decrypts to."""
         prg = ctx[0]
         bufStructs = ctx[1]
 
@@ -1143,14 +1161,8 @@ class opencl_algos:
                 (half_len).to_bytes(4, "little"),
             )  # ! iters, half_len are always ints
 
-        hits = []
-        offset = 0
-        for chunk in self.opencl_ctx.run(bufStructs, func, iter(passwords), salt):
-            for i, res in enumerate(chunk):
-                if res[:4] == b"\x01\x00\x00\x00":
-                    hits.append(offset + i)
-            offset += len(chunk)
-        return hits
+        results = concat(self.opencl_ctx.run(bufStructs, func, iter(passwords), salt))
+        return [result[:2 * half_len] for result in results]
 
     # ===========================================================================================
 

@@ -664,42 +664,35 @@ class WalletBIP32(WalletBase):
         return False, len(mnemonic_ids_list)
 
     def _return_verified_password_or_false_opencl(self, mnemonic_ids_list):
-        cleaned_mnemonic_ids_list = []
+        candidates = []  # the mnemonics to check, along with their number
+        encoded_mnemonics = []
         l_joiner = getattr(self, "_space", " ")  # "" for Electrum2 CJK wordlists
         l_skip_hmac = self._skip_bitcoin_seed_hmac
         l_hmac_new = hmac.new
         l_hashlib_sha512 = hashlib.sha512
         bitcoin_seed_key = b"Bitcoin seed"
 
-        for mnemonic in mnemonic_ids_list:
-            if not self._checksum_in_generator and not self._skip_worker_checksum:
-                if self._verify_checksum(mnemonic):
-                    cleaned_mnemonic_ids_list.append(l_joiner.join(mnemonic).encode())
-
-            else:
-                cleaned_mnemonic_ids_list.append(l_joiner.join(mnemonic).encode())
+        for count, mnemonic in enumerate(mnemonic_ids_list, 1):
+            if (self._checksum_in_generator or self._skip_worker_checksum
+                    or self._verify_checksum(mnemonic)):
+                candidates.append((mnemonic, count))
+                encoded_mnemonics.append(l_joiner.join(mnemonic).encode())
 
         salt_prefix = self._pbkdf2_salt_prefix
         for i, salt in enumerate(self._derivation_salts,0):
             salt = salt_prefix + salt
 
-            clResult = self.opencl_algo.cl_pbkdf2(self.opencl_context_pbkdf2_sha512[i], cleaned_mnemonic_ids_list,
+            clResult = self.opencl_algo.cl_pbkdf2(self.opencl_context_pbkdf2_sha512[i], encoded_mnemonics,
                                                       salt, 2048, 64)
 
-            results = zip(cleaned_mnemonic_ids_list,clResult)
-
-            for cleaned_mnemonic, derived_seed in results:
+            for (mnemonic, count), derived_seed in zip(candidates, clResult):
                 if not l_skip_hmac:
                     seed_bytes = l_hmac_new(bitcoin_seed_key, derived_seed, l_hashlib_sha512).digest()
                 else:
                     seed_bytes = derived_seed
 
                 if self._verify_seed(seed_bytes, salt):
-                    if isinstance(mnemonic_ids_list[0], list):
-                        found_mnemonic = cleaned_mnemonic.decode().split(" ")
-                    else:
-                        found_mnemonic = tuple(cleaned_mnemonic.decode().split(" "))
-                    return found_mnemonic, mnemonic_ids_list.index(found_mnemonic) + 1 # found it
+                    return mnemonic, count  # found it
 
         return False, len(mnemonic_ids_list)
 

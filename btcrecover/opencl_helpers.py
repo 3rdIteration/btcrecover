@@ -149,7 +149,7 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
         return
 
     # Password recovery for Bitcoin core wallet (or clones)
-    elif type(loaded_wallet) is btcrecover.btcrpass.WalletBitcoinCore:
+    elif isinstance(loaded_wallet, btcrecover.btcrpass.WalletBitcoinCore):
         loaded_wallet.opencl_context_hash_iterations_sha512 = (
             loaded_wallet.opencl_algo.cl_hash_iterations_init("sha512")
         )
@@ -164,16 +164,15 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
 
     # SLIP39 Passphrase recovery: the slip39.cl kernel runs the 4 Feistel
     # rounds of the SLIP-39 cipher per candidate (the Shamir interpolation
-    # is passphrase-independent and done on the host), pre-filtering with
-    # the master-secret checksum. Only non-extendable share sets with the
-    # spec master-secret layout qualify; others fall back to CPU.
+    # is passphrase-independent and done on the host). Master secrets that
+    # are too long for the kernel fall back to CPU.
     elif type(loaded_wallet) is btcrecover.btcrpass.WalletSLIP39:
         if not getattr(loaded_wallet, "_slip39_opencl_ok", False):
             loaded_wallet.opencl_algo = -1
             return
         loaded_wallet.opencl_context_slip39 = (
             loaded_wallet.opencl_algo.cl_slip39_init(
-                128, len(loaded_wallet._opencl_salt)
+                128, len(loaded_wallet._opencl_salt), 2 * loaded_wallet._opencl_half
             )
         )
         return
@@ -284,8 +283,12 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
 
     # Seed Recovery for Cardano Wallets
     elif type(loaded_wallet) is btcrecover.btcrseed.WalletCardano:
+        # The seed passphrase is the password here, and can have any length
+        longest_passphrase = max(map(len, loaded_wallet._derivation_salts))
         loaded_wallet.opencl_context_pbkdf2_sha512_saltlist = (
-            loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init("sha512", 64, dklen=96)
+            loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init(
+                "sha512", max(longest_passphrase, 64), dklen=96
+            )
         )
         loaded_wallet.opencl_context_pbkdf2_sha512 = []
         for salt in loaded_wallet._derivation_salts:

@@ -293,25 +293,27 @@ class WalletBrainwallet(object):
             for hashed_pubkey in clResult_hashed_pubkey:
                 hash160s_standard.append(ripemd160(hashed_pubkey))
 
-            hash160s = []
+            hash160s = []  # for each password, a list with one hash160 per address type
             for pubkey_hash160 in hash160s_standard:
+                password_hash160s = []
+                hash160s.append(password_hash160s)
                 for input_address_p2sh in self.address_type_checks:
                     if (input_address_p2sh):  # Handle P2SH Segwit Address
                         WITNESS_VERSION = "\x00\x14"
                         witness_program = WITNESS_VERSION.encode() + pubkey_hash160
-                        hash160s.append(ripemd160(l_sha256(witness_program).digest()))
+                        password_hash160s.append(ripemd160(l_sha256(witness_program).digest()))
                     else:
-                        hash160s.append(pubkey_hash160)
+                        password_hash160s.append(pubkey_hash160)
 
             # This list is consumed, so recreated it and zip
             passwords = map(lambda p: p.encode("utf_8", "ignore"), arg_passwords)
 
             results = zip(passwords, clResult_privkeys, hash160s)
 
-            for count, (password, privkey, hash160) in enumerate(results, 1):
+            for count, (password, privkey, password_hash160s) in enumerate(results, 1):
 
-                # Compute the hash160 of the public key, and check for a match
-                if hash160 in self.hash160s:
+                # Check the hash160s of the public key for a match
+                if any(hash160 in self.hash160s for hash160 in password_hash160s):
                     privkey_wif = base58.b58encode_check(bytes([0x80]) + privkey + privcompress)
                     print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": NOTE Brainwallet Found using ",
                           end="")

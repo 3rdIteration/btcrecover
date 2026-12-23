@@ -33,7 +33,9 @@ from . import _engine
 import base64
 import binascii
 import collections
+import contextlib
 import datetime
+import functools
 import hashlib
 import io
 import itertools
@@ -102,8 +104,8 @@ except ImportError:
 
 __all__ = [
     "_engine", "btcrecover",
-    "base64", "binascii", "collections", "datetime", "hashlib", "io",
-    "itertools", "json", "math", "os", "re", "struct", "sys",
+    "base64", "binascii", "collections", "contextlib", "datetime", "functools",
+    "hashlib", "io", "itertools", "json", "math", "os", "re", "struct", "sys",
     "AES", "GROUP_ORDER_INT", "MAX_WALLET_FILE_SIZE", "Mnemonic",
     "_BlockIODecryptionError", "_base58_bytes", "_block_io_extract_pubkey",
     "bytes_to_int", "cardano", "chacha20_poly1305_new", "error_exit",

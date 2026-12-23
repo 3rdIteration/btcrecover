@@ -590,26 +590,31 @@ class WalletElectrum2(WalletBIP39):
 
             # The pbkdf2-derived salt (needed by _derive_seed()); Electrum 2.x is similar to BIP39,
             # however it differs in the iffy(?) normalization procedure and the prepended string
-            import string
-            passphrase = unicodedata.normalize("NFKD", passphrase)  # problematic w/Python narrow Unicode builds, same as Electrum
-            passphrase = passphrase.lower()  # (?)
-            passphrase = filter(lambda c: not unicodedata.combining(c), passphrase)  # remove combining marks
-            passphrase = "".join(passphrase)
-            passphrase = " ".join(passphrase.split())  # replace whitespace sequences with a single ASCII space
-            # remove ASCII whitespace between CJK characters (?)
-            passphrase = "".join(c for i,c in enumerate(passphrase) if not (
-                    c in string.whitespace
-                and any(intvl[0] <= ord(passphrase[i-1]) <= intvl[1] for intvl in self.CJK_INTERVALS)
-                and any(intvl[0] <= ord(passphrase[i+1]) <= intvl[1] for intvl in self.CJK_INTERVALS)))
-
-            _derivation_salt = passphrase
-
-            self._derivation_salts.append(_derivation_salt.encode())
+            self._derivation_salts.append(self._normalize_passphrase(passphrase).encode())
 
         # Electrum 2.x doesn't separate mnemonic words with spaces in sentences for any CJK
         # scripts when calculating the checksum or deriving a binary seed (even though this
         # seem inappropriate for some CJK scripts such as Hiragana as used by the ja wordlist)
         self._space = "" if self._lang in ("ja", "zh-hans", "zh-hant") else " "
+
+    # The same as Electrum's normalize_text()
+    @classmethod
+    def _normalize_passphrase(cls, passphrase):
+        passphrase = unicodedata.normalize("NFKD", passphrase)
+        passphrase = passphrase.lower()
+        # remove combining marks
+        passphrase = "".join(c for c in passphrase if not unicodedata.combining(c))
+        # replace whitespace sequences with a single ASCII space
+        passphrase = " ".join(passphrase.split())
+
+        def is_cjk(character):
+            return any(first <= ord(character) <= last for first, last in cls.CJK_INTERVALS)
+
+        # remove spaces between CJK characters
+        return "".join(
+            c for i, c in enumerate(passphrase)
+            if not (c == " " and is_cjk(passphrase[i - 1]) and is_cjk(passphrase[i + 1]))
+        )
 
     # Performs basic checks so that clearly invalid mnemonic_ids can be completely skipped
     @staticmethod

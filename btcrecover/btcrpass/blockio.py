@@ -158,7 +158,8 @@ class WalletBitGo(object):
 
         for count, password in enumerate(arg_passwords, 1):
             try:
-                key = SJCL().decrypt(self.user_key, password)
+                # As in JavaScript; given a str, the Python version would use Latin-1
+                SJCL().decrypt(self.user_key, password.encode("utf_8", "ignore"))
                 return password, count
 
             except ValueError:

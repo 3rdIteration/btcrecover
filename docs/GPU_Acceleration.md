@@ -209,12 +209,10 @@ the 1024 device work-group default, which was the dominant overhead for the
 lower-iteration wallets.
 
 SLIP39 passphrase recovery runs the four Feistel rounds of the SLIP-39 cipher
-(PBKDF2-HMAC-SHA256) entirely on the GPU; the master-secret checksum filters
-candidates on the device so the CPU only sees survivors. Note that the GPU
-path requires standard (non-extendable) share sets whose master secret
-follows the SLIP-39 spec layout (secret + checksum + iteration exponent +
-UUID, as produced by Trezor's slip39 tooling); extendable workspaces and
-non-standard test fixtures fall back to the CPU automatically.
+(PBKDF2-HMAC-SHA256) entirely on the GPU. Every passphrase gives a valid master
+secret (SLIP-39 has no way to tell a wrong one), so the CPU then checks the
+addresses of each candidate. Both extendable and non-extendable share sets are
+supported. Batches with a passphrase over 128 bytes run on the CPU.
 
 [You can also find performance information for a wide variety of GPUs, particularly multi-gpu situations, in this article here](Example_Multi-GPU_with_vastai.md)
 
@@ -270,9 +268,15 @@ If all tests pass, then you can simply add --enable-opencl to the command line a
 
 **SLIP39 Passphrase Recovery**
 
-    python3 -m pytest btcrecover/test/test_slip39_opencl.py
+    python3 -m unittest -v btcrecover.test.test_slip39_opencl
 
-SLIP39 passphrase recovery is GPU accelerated via a dedicated kernel; just add --enable-opencl as usual. See the performance notes above for the share-set requirements (non-extendable, spec-layout master secret).
+SLIP39 passphrase recovery is GPU accelerated via a dedicated kernel; just add --enable-opencl as usual.
+
+**All Wallet Types, with Passwords of Many Lengths**
+
+    python3 -m unittest -v btcrecover.test.test_opencl_hashes btcrecover.test.test_generated_wallets.TestOpenCL btcrecover.test.test_generated_wallets.TestSeedRecovery
+
+These make new wallets with known passwords and check that your GPU finds them. If one of them fails, don't rely on OpenCL for that type of wallet on this system, as it could miss the right password.
 
 ### Performance Tuning: Background
 The key thing to understand when it comes ot OpenCL performance tuning is that there is a fundamental difference between the way that a CPU processes instructions and a GPU.
