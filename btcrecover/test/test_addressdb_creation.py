@@ -243,6 +243,13 @@ class TestAddressSetBuilder(CreationTestCase):
                     addresses = [address[:-2] + struct.pack(">H", home) for address in self.random_addresses(100)]
                     self.check_build(addresses + self.random_addresses(500), 90, min_table_len=1024)
 
+    def test_similar_addresses(self):
+        # Some invalid Ethereum addresses only differ in some of their bytes; duplicates must still be removed
+        for start in (8, 12, 16):
+            with self.subTest(start=start):
+                addresses = [address[:start] + bytes(range(start, 20)) for address in self.random_addresses(200)]
+                self.check_build(addresses * 5, 300)
+
     def test_null(self):
         addresses = self.random_addresses(10)
         self.check_build(addresses + [b"\0" * 20], 100)

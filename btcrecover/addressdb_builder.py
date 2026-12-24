@@ -126,15 +126,21 @@ class AddressSetBuilder(object):
         records = np.frombuffer(data, dtype=[("high", ">u8"), ("low", ">u4")])
         high = records["high"].astype(np.uint64)
         low = records["low"].astype(np.uint64)
-        # The order is: 12 bits for the bucket, the other bits of low, and then half of high.
-        # If two addresses only differ in the other half of high (which is unlikely to ever
-        # happen) then they're both kept, but duplicates of them might not be removed.
+        # The order is: 12 bits for the bucket, the other bits of low, and then half of high
         bucket = (low >> np.uint64(REGION_BITS)) & np.uint64(BUCKET_COUNT - 1)
         key = (bucket << np.uint64(52)) | ((low & np.uint64((1 << REGION_BITS) - 1)) << np.uint64(32))
         del bucket, low
         key |= high & np.uint64(0xffffffff)
         order = np.argsort(key)
         key = key[order]
+        # Addresses which only differ in the other half of high (mostly invalid ones) are still
+        # in an arbitrary order, so sort these again to ensure that any duplicates are adjacent
+        is_tied = np.zeros(len(key), dtype=bool)
+        is_tied[1:] = key[1:] == key[:-1]
+        is_tied[:-1] |= is_tied[1:]
+        tied = order[is_tied]
+        order[is_tied] = tied[np.lexsort((high[tied], key[is_tied]))]
+        del is_tied, tied
         high = high[order]
         is_unique = np.ones(len(key), dtype=bool)
         is_unique[1:] = (key[1:] != key[:-1]) | (high[1:] != high[:-1])
