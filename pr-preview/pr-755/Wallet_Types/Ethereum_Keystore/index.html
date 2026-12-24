@@ -2492,8 +2492,12 @@ either <strong>scrypt</strong> or <strong>PBKDF2</strong>.</p>
 <hr />
 <h2 id="notes">Notes</h2>
 <ul>
-<li>Keystores use either <strong>scrypt</strong> (memory-hard, slow — and GPU offers little
-  benefit) or <strong>PBKDF2</strong>; <em>btcrecover</em> reads which from the file.</li>
+<li>Keystores use either <strong>scrypt</strong> (memory-hard, slow) or <strong>PBKDF2</strong>; <em>btcrecover</em>
+  reads which from the file.</li>
+<li>Both KDFs are GPU-accelerable: <strong>PBKDF2</strong> via OpenCL (typically a 10-100x
+  speedup) and <strong>scrypt</strong> via the CUDA backend (same one used for BIP38). Which
+  one wins depends on your CPU vs GPU, so backend selection is benchmarked
+  automatically — see the <a href="../../GPU_Acceleration/">GPU Acceleration guide</a>.</li>
 <li>Requires the <code>eth-keyfile</code> library (installed with the full <em>btcrecover</em>
   requirements).</li>
 <li>imToken keystores use this same format — see the <a href="../imToken/">imToken page</a>.</li>

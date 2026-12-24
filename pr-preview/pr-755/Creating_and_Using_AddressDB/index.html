@@ -2757,6 +2757,74 @@
 <h3 id="generating-address-lists-from-google-bigquery">Generating Address Lists from Google BigQuery</h3>
 <p>Google hosts copies of several blockchains which can be searched using BigQuery. This is the easiest way to get a list of all Ethereum addresses. The <code>utilities/addrListsFromBigQuery.py</code> script does all of this from the console, apart from signing in to Google which uses your web browser. It supports ETH, BTC, BCH, LTC and DOGE.</p>
 <p>For BTC, BCH and LTC it's better to <a href="#creating-an-addressdb-from-blockchain-data">use block files</a> if you have them. That's free, and doesn't depend on Google keeping its data up to date.</p>
+<p><strong>How up to date is it?</strong></p>
+<p>Several of the datasets are no longer being updated, even though they are still available. A wallet that was first used after its dataset stopped can't be found using it. This was checked on 24 December 2026, use <code>--status</code> to check it again:</p>
+<table>
+<thead>
+<tr>
+<th>Blockchain</th>
+<th style="text-align: center;">Supported by the script</th>
+<th>Latest data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bitcoin</td>
+<td style="text-align: center;">Yes</td>
+<td>Current</td>
+</tr>
+<tr>
+<td>Ethereum</td>
+<td style="text-align: center;">Yes</td>
+<td>Current</td>
+</tr>
+<tr>
+<td>Litecoin</td>
+<td style="text-align: center;">Yes</td>
+<td>June 2026</td>
+</tr>
+<tr>
+<td>Dogecoin</td>
+<td style="text-align: center;">Yes</td>
+<td>November 2024</td>
+</tr>
+<tr>
+<td>Bitcoin Cash</td>
+<td style="text-align: center;">Yes</td>
+<td>May 2024</td>
+</tr>
+<tr>
+<td>Arbitrum, Avalanche (C-Chain), Cronos, Optimism, Polygon, Tron</td>
+<td style="text-align: center;">No</td>
+<td>Current</td>
+</tr>
+<tr>
+<td>XRP</td>
+<td style="text-align: center;">No</td>
+<td>March 2024</td>
+</tr>
+<tr>
+<td>Dash</td>
+<td style="text-align: center;">No</td>
+<td>May 2023</td>
+</tr>
+<tr>
+<td>Zilliqa</td>
+<td style="text-align: center;">No</td>
+<td>September 2022</td>
+</tr>
+<tr>
+<td>Zcash</td>
+<td style="text-align: center;">No</td>
+<td>May 2022</td>
+</tr>
+<tr>
+<td>Ethereum Classic</td>
+<td style="text-align: center;">No</td>
+<td>November 2020</td>
+</tr>
+</tbody>
+</table>
 <p><strong>Setup (only needed once)</strong></p>
 <ol>
 <li>
@@ -2793,7 +2861,7 @@
 <p><strong>Updating an existing AddressDB:</strong> use <code>--since</code> with the date that the previous download finished at (which it displays), and then use <code>--update</code> with <code>create-address-db.py</code>. This reads much less data.</p>
 <div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01
 </code></pre></div>
-<p><strong>Ethereum addresses:</strong> by default, this includes all addresses that sent or received a transaction or a token. It doesn't include addresses which have only ever received ETH from a contract, which includes withdrawals from some exchanges. To include these too add <code>--eth-tables full</code>, which reads much more data.</p>
+<p><strong>Ethereum addresses:</strong> this includes every address that has a balance of ETH or a token, as well as nearly all of those which had one previously but are now empty. For ETH received before July 2025, it relies on Google's own list of accounts. In tests this was missing about 1 in 1,000 (or fewer) of the addresses that received ETH, not including contracts. Adding <code>--eth-complete</code> gets these from the blockchain itself instead, but costs about twice as much.</p>
 <p><strong>If signing in doesn't work,</strong> install the <a href="https://cloud.google.com/sdk/docs/install">Google Cloud CLI</a> and run <code>gcloud auth application-default login</code>. The script uses this automatically.</p>
 <p>The results are temporarily saved in your project, in a dataset named <code>btcrecover_address_lists</code>. If the download is interrupted, run the same command again within a day to continue without paying for the query again.</p>
 <h3 id="generating-address-lists-from-blockchair-database-dumps">Generating Address Lists from Blockchair Database Dumps</h3>

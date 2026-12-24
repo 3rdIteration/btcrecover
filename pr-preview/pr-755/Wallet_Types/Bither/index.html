@@ -2487,7 +2487,9 @@
 <h2 id="notes">Notes</h2>
 <ul>
 <li>Bither keys are protected with scrypt, so the search is relatively slow per
-  guess.</li>
+  guess. The scrypt KDF is GPU-accelerated via the CUDA backend on NVIDIA GPUs
+  (auto-selected, or force it with <code>--enable-cuda</code> — see
+  <a href="../../GPU_Acceleration/">GPU Acceleration</a>).</li>
 <li>You can run this <strong>offline</strong> with an extract script — see
   <a href="../../Extract_Scripts/#usage-for-bither">Creating Wallet Extracts</a>.</li>
 </ul>
