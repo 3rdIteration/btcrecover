@@ -985,6 +985,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Creating an AddressDB from an Ethereum or BSC Snapshot
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#creating-an-addressdb-from-an-address-list" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2745,6 +2756,30 @@
 </li>
 </ol>
 <p>Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as the size of its file while running. Larger ones need much less, see <a href="#using-less-ram-with-a-filter">Using Less RAM with a Filter</a>.</p>
+<h2 id="creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">Creating an AddressDB from an Ethereum or BSC Snapshot</h2>
+<p>For Ethereum, and blockchains whose nodes are based on Geth such as Binance Smart Chain (BSC), an AddressDB can be created from a snapshot of a node. This is a copy of a node's files that is provided for setting up new ones quickly, so you don't have to run a node yourself. It includes every account which has a balance of ETH (or BNB, etc), or that has ever sent a transaction.</p>
+<ol>
+<li>
+<p>Download a snapshot which was created by Geth (or BSC's version of it), as those of other software such as Reth aren't supported. <strong>Choose a pruned one if there is one,</strong> because it's smaller and old blocks aren't used. These are some places which provide them:</p>
+<ul>
+<li>Ethereum: <a href="https://ethpandaops.io/data/snapshots/">https://ethpandaops.io/data/snapshots/</a></li>
+<li>BSC: <a href="https://github.com/bnb-chain/bsc-snapshots">https://github.com/bnb-chain/bsc-snapshots</a>. You only need the file with "base" in its name.</li>
+</ul>
+</li>
+<li>
+<p>Install the required modules:</p>
+<div class="highlight"><pre><span></span><code>pip3 install numpy lz4 zstandard cramjam
+</code></pre></div>
+</li>
+<li>
+<p>Create the AddressDB. The snapshot doesn't need to be extracted.</p>
+<div class="highlight"><pre><span></span><code>python create-address-db.py --snapshot snapshot.tar.zst --dbfilename addresses-ETH.db
+</code></pre></div>
+</li>
+</ol>
+<p>This has to read the entire snapshot, so it takes several hours if it's on an HDD.</p>
+<p><strong>Accounts with only tokens aren't included,</strong> unless they have also had a balance of ETH or sent a transaction. If you have a list of these, for example <a href="#generating-address-lists-from-google-bigquery">from BigQuery</a>, you can add it by using <code>--update</code> with <code>--inputlistfile</code>.</p>
+<p>Snapshots contain a hash of each address instead of the address itself, so each address that's checked is hashed too. This is done automatically. These AddressDBs can't be loaded by versions of BTCRecover from before this feature.</p>
 <h2 id="creating-an-addressdb-from-an-address-list">Creating an AddressDB from an Address List</h2>
 <p>An alternative way to create an addressDB is to use a list of addresses. (eg: A list of all Eth addresses from something like Google BigQuery)</p>
 <p>You simply need to specify the input list using the --inputlistfile parameter. This can be a single file, or a folder in which case all of the files in it are used, such as those automatically created when you export data from bigquery to Google Cloud Storage. NumPy is required if there are more than about 16 million addresses.</p>
