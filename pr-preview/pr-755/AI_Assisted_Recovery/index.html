@@ -2464,6 +2464,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#building-an-addressdb-with-an-ai-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Building an AddressDB with an AI agent
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#claude-code-anthropics-terminal-coding-agent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2862,6 +2873,19 @@ requests and only ask for one skill at a time. </p>
 <p>This staged approach usually improves reliability with lower-capability models
 and makes it easier for you to verify each step before continuing.</p>
 <hr />
+<h2 id="building-an-addressdb-with-an-ai-agent">Building an AddressDB with an AI agent</h2>
+<p>The <code>build-addressdb</code> skill teaches an agent how to create or update an
+<a href="../Creating_and_Using_AddressDB/">address database</a>, from choosing where to get the data
+through to checking the result. This doesn't involve any secrets, so any agent that can run
+commands on a computer with enough disk space can do it, including cloud-hosted ones.</p>
+<p>Example prompts:</p>
+<ul>
+<li><em>"Use the <code>build-addressdb</code> skill to create a Bitcoin AddressDB from my node in
+  /path/Bitcoin, and save it to /path/databases."</em></li>
+<li><em>"Use the <code>build-addressdb</code> skill to update my Ethereum AddressDB. Tell me what it will
+  cost before you run anything on BigQuery."</em></li>
+</ul>
+<hr />
 <h2 id="claude-code-anthropics-terminal-coding-agent">Claude Code (Anthropic's terminal coding agent)</h2>
 <p><a href="https://docs.claude.com/en/docs/claude-code">Claude Code</a> automatically
 discovers project-level instructions from a <code>CLAUDE.md</code> file in the working
@@ -2975,7 +2999,7 @@ asks the agent to prompt you about this once your funds are safe.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="https://github.com/3rdIteration/btcrecover/blob/master/SKILL.md"><code>SKILL.md</code></a> — the actual skill the agent follows.</li>
-<li><a href="https://github.com/3rdIteration/btcrecover/tree/master/skills"><code>skills/</code></a> — sub-skills the main <code>SKILL.md</code> delegates to (install, build passwordlist/tokenlist, locate wallet file).</li>
+<li><a href="https://github.com/3rdIteration/btcrecover/tree/master/skills"><code>skills/</code></a> — sub-skills the main <code>SKILL.md</code> delegates to (install, build passwordlist/tokenlist, locate wallet file, build an AddressDB).</li>
 <li><a href="https://github.com/3rdIteration/btcrecover/blob/master/AGENTS.md"><code>AGENTS.md</code></a> — repository-wide guardrails AI agents must respect.</li>
 <li><a href="../INSTALL/">Installing BTCRecover</a></li>
 <li><a href="../Seedrecover_Quick_Start_Guide/">Seed Recovery Quickstart</a></li>
