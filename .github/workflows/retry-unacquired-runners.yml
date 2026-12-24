@@ -1,0 +1,54 @@
+# GitHub sometimes runs out of hosted runners (mostly macOS). The affected jobs
+# never start and are reported as cancelled, which turns the whole run red even
+# though nothing was tested. This re-runs those jobs.
+#
+# It only acts when every unsuccessful job in the run failed to get a runner, so
+# a run with a real failure is left alone and stays red.
+#
+# workflow_run always uses the copy of this file on the default branch, and has a
+# write token, so it must never check out or run code from the triggering branch.
+
+name: Retry jobs that never got a runner
+
+on:
+  workflow_run:
+    workflows:
+      - "Weekly - All Tests (Base Modules)"
+      - "Weekly - All Tests (+Optional Modules)"
+      - "Benchmark Matrix"
+    types: [completed]
+
+permissions:
+  actions: write # re-run jobs
+  checks: read # read the annotation that says why a job was cancelled
+
+jobs:
+  retry:
+    # Give up after three retries.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Re-run if missing runners were the only problem
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.name)"' > unsuccessful.txt
+          if [ ! -s unsuccessful.txt ]; then
+            echo "No unsuccessful jobs found; nothing to do."
+            exit 0
+          fi
+          while read -r id name; do
+            messages=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' < /dev/null)
+            if [[ "$messages" != *"was not acquired by Runner"* ]]; then
+              echo "'$name' failed for another reason; leaving the run as it is."
+              exit 0
+            fi
+            echo "'$name' never got a runner."
+          done < unsuccessful.txt
+          gh api --method POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "Re-run requested."

@@ -11,13 +11,13 @@ installed by cloning/downloading the full repository
 its `requirements.txt` into a virtual environment. Never install from piecemeal
 file downloads.
 
-**Recommended Python version: 3.13.** Python 3.10–3.13 ship pre-built `coincurve`
-wheels, so the default install uses the fastest secp256k1 backend. Python 3.14
-and later (e.g. 3.15) currently have **no** `coincurve` wheel, so the default
-install cannot use coincurve there — you must install `wallycore` or accept the
-slower pure-Python fallback, and `requirements-full.txt` won't install until a
-coincurve wheel exists. See `docs/INSTALL.md` ("Recommended Python version" and
-"Python 3.14 and coincurve").
+**Recommended Python version: 3.13 on Windows and macOS, and the system Python on Ubuntu
+(3.12 on 24.04, 3.14 on 26.04).** Python 3.11 to 3.14 all run at full speed, using
+`wallycore`, and support every wallet type. **Avoid Python 3.15:** it has no `wallycore`
+package yet, so it is around 100× slower, and `requirements-full.txt` skips `bip-utils`
+and `py_crypto_hd_wallet` there. Check the version before installing: Homebrew's default
+`python` is 3.15, so use `python@3.13` instead. On Termux, use the version it ships. See
+`docs/INSTALL.md` ("Which version of Python should I use?").
 
 **Pick the OS from the environment you are actually in — do not ask when you can
 tell.**

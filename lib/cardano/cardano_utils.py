@@ -16,7 +16,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see http://www.gnu.org/licenses/
 
-from lib.ecpy.curves import Curve,Point
+import lib.cardano.ed25519_backend as ed25519
 import lib.cardano.orakolo.HDEd25519 as HDEd25519
 import hashlib, hmac
 import bisect
@@ -93,14 +93,17 @@ def tweakBits_shelly(data):
 def root_public_key(kL):
     # root public key
     #A = _crypto_scalarmult_curve25519_base(bytes(kL))
-    cv25519 = Curve.get_curve("Ed25519")
-    k_scalar = int.from_bytes(bytes(kL), 'little')
-    P = k_scalar*cv25519.generator
-    A =  cv25519.encode_point(P)
-    return A
+    return ed25519.scalarmult_base(bytes(kL))
 
 # Pulled from orakolo HDEd25519 derive_seed (Using it here for more flexibility in terms of derivation)
 def derive_child_keys(parent_node, path, private):
+
+    steps = []
+    for i in path.split('/'):
+        if i.endswith("'"):
+            steps.append(int(i[:-1]) + 2**31)
+        else:
+            steps.append(int(i))
 
     if private:
         node = parent_node
@@ -109,14 +112,13 @@ def derive_child_keys(parent_node, path, private):
         node = (AP,cP)
 
     BIP32Ed25519_class = HDEd25519.BIP32Ed25519()
-    for i in path.split('/'):
-        if i.endswith("'"):
-            i = int(i[:-1]) + 2**31
-        else:
-            i = int(i)
-
+    for pos, i in enumerate(steps):
         if private:
-          node = BIP32Ed25519_class.private_child_key(node, i)
+          # Hardened steps only read the parent's kL/kR/c, so the child's
+          # public key is only needed when the next step is non-hardened
+          # (soft steps use the parent A) or this is the final step.
+          need_a = pos == len(steps) - 1 or steps[pos + 1] < 2**31
+          node = BIP32Ed25519_class.private_child_key(node, i, compute_A=need_a)
           ((kLP, kRP), AP, cP) = node
         else:
           node = BIP32Ed25519_class.public_child_key(node, i)

@@ -40,5 +40,6 @@ Combine with the [typos engine](../Typos_Quick_Start_Guide.md) or a
 
 * Once you know the password you can decrypt and dump the keys — see
   [Extracting Private Keys from Wallet Files](../Decrypting_dumping_walletfiles.md).
-* GPU (OpenCL) acceleration is available — add `--enable-opencl` (see
+* GPU acceleration is available on NVIDIA GPUs via the CUDA backend (Coinomi's
+  scrypt KDF) — auto-selected, or add `--enable-cuda` (see
   [GPU Acceleration](../GPU_Acceleration.md)).

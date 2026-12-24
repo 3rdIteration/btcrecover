@@ -129,6 +129,7 @@ tmp*-test-btcr*/                     # BTCRecover's own test-suite temp wallets 
 
 # === BTCRecover bundled test wallets, docs & examples (AUTO-GENERATED) ===
 # --- Entries below this marker are managed by `python walletfinder.py --update-exclusions`. ---
+btcrecover/btcrseed/cardano.py
 btcrecover/test/
 docs/Benchmarks.md
 docs/Benchmarks.md.template

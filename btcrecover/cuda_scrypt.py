@@ -198,6 +198,10 @@ def _max_concurrent_blocks(N):
 
 # Historical fixed default for --cuda-batch (BIP38: p=8, N=2^14).
 DEFAULT_BATCH = 200
+# Upper bound on a single-wave batch: keeps the host-side password and result
+# lists (and the per-batch progress granularity) sane on very large cards, and
+# for very small scrypt N.
+MAX_BATCH = 2048
 
 
 def suggest_batch(p=8, N=1 << 14):
@@ -207,8 +211,11 @@ def suggest_batch(p=8, N=1 << 14):
     The kernel is latency-bound, so a batch that spills into a second wave
     costs roughly an extra full wave rather than a proportional fraction
     (measured on an RTX 5090: one wave ~350 ms whether it holds 800 or 1600
-    blocks, two waves ~1050 ms). On a 32 GB card this returns the historical
-    default of 200; smaller cards get a smaller single-wave batch.
+    blocks, two waves ~1050 ms). For BIP38 (p=8) on a 32 GB card this returns
+    about the historical default of 200; smaller cards get a smaller
+    single-wave batch. Wallets with p=1 (Eth keystore scrypt, bitcoinj) fill
+    a whole wave with proportionally more passwords, which is measured to be
+    proportionally faster (e.g. ~6x at N=2^14, p=1).
     """
     if not is_available():
         return DEFAULT_BATCH
@@ -216,7 +223,7 @@ def suggest_batch(p=8, N=1 << 14):
         blocks = _max_concurrent_blocks(N)
     except Exception:  # noqa: BLE001 -- fall back to the historical default
         return DEFAULT_BATCH
-    return max(25, min(DEFAULT_BATCH, blocks // max(1, p)))
+    return max(25, min(MAX_BATCH, blocks // max(1, p)))
 
 
 def _romix_blocks(host_blocks, N):

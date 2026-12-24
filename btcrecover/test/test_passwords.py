@@ -978,6 +978,31 @@ class Test06AutosaveRestore(unittest.TestCase):
         savestate = pickle.load(autosave_file)
         self.assertEqual(savestate.get("skip"), 9)
 
+    # An autosave file that references a class which no longer exists at the
+    # saved module path (e.g. classes relocated between modules by a newer
+    # version) should exit with a human-readable message, not a pickle
+    # traceback.
+    def test_savestate_moved_class(self):
+        import types
+        fake_module_name = "btcrecover_test_old_module"
+        fake_module = types.ModuleType(fake_module_name)
+        class WalletMoved(object): pass
+        WalletMoved.__module__ = fake_module_name
+        WalletMoved.__qualname__ = "WalletMoved"
+        fake_module.WalletMoved = WalletMoved
+        sys.modules[fake_module_name] = fake_module
+        try:
+            data = pickle.dumps(WalletMoved())  # pickles cleanly while the module "exists"
+        finally:
+            del sys.modules[fake_module_name]   # ... and is gone again at load time
+        self.assertLessEqual(len(data), SAVESLOT_SIZE)
+        autosave_file = BytesIONonClosing(
+            data + (SAVESLOT_SIZE - len(data)) * b"\0" + data)  # both slots
+        with self.assertRaises(SystemExit) as cm:
+            btcrpass._engine.load_savestate(autosave_file)
+        self.assertIn("incompatible version of BTCRecover", str(cm.exception))
+        self.assertIn(fake_module_name + ".WalletMoved", str(cm.exception))
+
 
 is_pycrypto_loadable = None
 def can_load_pycrypto():
@@ -1275,7 +1300,7 @@ class TestBackendSelection(unittest.TestCase):
         wallet.isWarpwallet = True
         args = argparse.Namespace(enable_opencl=False, enable_cuda=False)
         with mock.patch.object(btcrpass, "module_opencl_available", True), \
-                mock.patch.object(btcrpass, "pyopencl", create=True) as opencl, \
+                mock.patch.object(btcrpass._engine, "pyopencl", create=True) as opencl, \
                 mock.patch.object(btcrpass, "_configure_backend_probe") as configure:
             self.assertEqual(btcrpass.available_backends(wallet), ["cpu"])
             self.assertIsNone(btcrpass.auto_select_backend(args, wallet))
@@ -1291,7 +1316,7 @@ class TestBackendSelection(unittest.TestCase):
         platform = mock.Mock()
         platform.get_devices.return_value = [object()]
         with mock.patch.object(btcrpass, "module_opencl_available", True), \
-                mock.patch.object(btcrpass, "pyopencl", create=True) as opencl:
+                mock.patch.object(btcrpass._engine, "pyopencl", create=True) as opencl:
             opencl.get_platforms.return_value = [platform]
             self.assertEqual(btcrpass.available_backends(wallet), ["cpu", "opencl"])
 
@@ -1361,7 +1386,7 @@ class TestBackendSelection(unittest.TestCase):
         platforms = mock.MagicMock()
         platforms.get_platforms.return_value[0].get_devices.return_value = [
             argparse.Namespace(max_work_group_size=64)]
-        with mock.patch.object(btcrpass, "pyopencl", platforms, create=True), \
+        with mock.patch.object(btcrpass._engine, "pyopencl", platforms, create=True), \
                 mock.patch.object(btcrecover.opencl_helpers, "init_opencl_contexts") as initialize:
             _, batch = btcrpass._configure_backend_probe(wallet, "opencl", args)
         self.assertEqual(batch, 64)
@@ -1762,6 +1787,73 @@ class Test07WalletDecryption(unittest.TestCase):
     def test_bither_hdonly(self):
         self.wallet_tester("bither-hdonly-wallet.db")
 
+    # The CUDA sCrypt backend (built for BIP38) also accelerates the
+    # scrypt-based bitcoinj family and Bither (r=8); the CUDA results must
+    # match the CPU paths.
+
+    @skipUnless(can_load_protobuf, "requires protobuf")
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(can_load_cuda,     "requires CuPy and a CUDA GPU")
+    def test_bitcoinj_cuda(self):
+        wallet = btcrpass.WalletBitcoinj.load_from_filename(
+            os.path.join(WALLET_DIR, "multibit.wallet.bitcoinj.encrypted"))
+        self.assertFalse(wallet.cuda_cpu_only)
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]),
+            (False, 2), "CUDA path found a false positive")
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2), "CUDA path failed to find password")
+
+    @skipUnless(can_load_protobuf, "requires protobuf")
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(can_load_cuda,     "requires CuPy and a CUDA GPU")
+    def test_coinomi_cuda(self):
+        wallet = btcrpass.WalletCoinomi.load_from_filename(
+            os.path.join(WALLET_DIR, "coinomi.wallet.desktop"))
+        self.assertFalse(wallet.cuda_cpu_only)
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]),
+            (False, 2), "CUDA path found a false positive")
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2), "CUDA path failed to find password")
+
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(can_load_cuda,     "requires CuPy and a CUDA GPU")
+    def test_multibithd_cuda(self):
+        wallet = btcrpass.WalletMultiBitHD.load_from_filename(
+            os.path.join(WALLET_DIR, "mbhd.wallet.aes"))
+        self.assertFalse(wallet.cuda_cpu_only)
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]),
+            (False, 2), "CUDA path found a false positive")
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2), "CUDA path failed to find password")
+
+    @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
+    @skipUnless(can_load_scrypt,   "requires a binary implementation of pylibscrypt")
+    @skipUnless(can_load_cuda,     "requires CuPy and a CUDA GPU")
+    def test_bither_cuda(self):
+        wallet = btcrpass.WalletBither.load_from_filename(
+            os.path.join(WALLET_DIR, "bither-wallet.db"))
+        self.assertFalse(wallet.cuda_cpu_only)
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]),
+            (False, 2), "CUDA path found a false positive")
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2), "CUDA path failed to find password")
+
     @skipUnless(can_load_pycrypto, "requires PyCryptoDome")
     def test_msigna(self):
         self.wallet_tester("msigna-wallet.vault")
@@ -1971,6 +2063,100 @@ class Test07WalletDecryption(unittest.TestCase):
     @skipUnless(can_load_eth_keyfile, "requires Eth-Keyfile module")
     def test_imtoken_keystore(self):
         self.wallet_tester("imtoken-identity.json")
+
+    # ----- Eth keystore OpenCL acceleration (pbkdf2 kernel) -----
+
+    def eth_keystore_opencl_tester(self, walletfile, correct_pass):
+        btcrpass.loaded_wallet = btcrpass.WalletEthKeystore.load_from_filename(
+            os.path.join(WALLET_DIR, walletfile))
+
+        btcrecover.opencl_helpers.auto_select_opencl_platform(btcrpass.loaded_wallet)
+
+        btcrecover.opencl_helpers.init_opencl_contexts(btcrpass.loaded_wallet)
+
+        self.assertEqual(btcrpass.WalletEthKeystore._return_verified_password_or_false_opencl(btcrpass.loaded_wallet,
+            [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]), (False, 2),
+            "Platform:" + str(btcrpass.loaded_wallet.opencl_platform) + " found a false positive")
+        self.assertEqual(btcrpass.WalletEthKeystore._return_verified_password_or_false_opencl(btcrpass.loaded_wallet,
+            [tstr("btcr-wrong-password-3"), tstr(correct_pass), tstr("btcr-wrong-password-4")]),
+            (tstr(correct_pass), 2),
+            "Platform:" + str(btcrpass.loaded_wallet.opencl_platform) + " failed to find password")
+
+        del btcrpass.loaded_wallet
+
+    @skipUnless(can_load_eth_keyfile, "requires Eth-Keyfile module")
+    @skipUnless(has_any_opencl_devices, "requires OpenCL and a compatible device")
+    def test_eth_keystore_pbkdf2_OpenCL_Brute(self):
+        self.eth_keystore_opencl_tester("utc-keystore-v3-pbkdf2-custom.json",
+                                        "btcr-test-password")
+
+    @skipUnless(can_load_eth_keyfile, "requires Eth-Keyfile module")
+    @skipUnless(has_any_opencl_devices, "requires OpenCL and a compatible device")
+    def test_eth_keystore_scrypt_opencl_cpu_fallback(self):
+        # scrypt keystores have no GPU path (memory-hard scrypt isn't faster
+        # on GPU); init must reset opencl_algo so the verify wrapper falls
+        # back to the CPU path instead of crashing.
+        btcrpass.loaded_wallet = btcrpass.WalletEthKeystore.load_from_filename(
+            os.path.join(WALLET_DIR, "utc-keystore-v3-scrypt-myetherwallet.json"))
+
+        btcrecover.opencl_helpers.auto_select_opencl_platform(btcrpass.loaded_wallet)
+
+        btcrecover.opencl_helpers.init_opencl_contexts(btcrpass.loaded_wallet)
+
+        self.assertIsInstance(btcrpass.loaded_wallet.opencl_algo, int,
+                              "scrypt keystore should fall back to CPU")
+        self.assertEqual(btcrpass.WalletEthKeystore._return_verified_password_or_false_opencl(
+            btcrpass.loaded_wallet,
+            [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2))
+
+        del btcrpass.loaded_wallet
+
+    @skipUnless(can_load_eth_keyfile, "requires Eth-Keyfile module")
+    @skipUnless(can_load_cuda, "requires CuPy and a CUDA GPU")
+    def test_eth_keystore_scrypt_cuda(self):
+        # The CUDA sCrypt backend (built for BIP38) also accelerates
+        # scrypt-based Eth keystores (r=8, p=1); results must match the CPU.
+        wallet = btcrpass.WalletEthKeystore.load_from_filename(
+            os.path.join(WALLET_DIR, "utc-keystore-v3-scrypt-myetherwallet.json"))
+        self.assertFalse(wallet.cuda_cpu_only)
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-wrong-password-2")]),
+            (False, 2), "CUDA path found a false positive")
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cuda(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2), "CUDA path failed to find password")
+
+    @skipUnless(can_load_eth_keyfile, "requires Eth-Keyfile module")
+    def test_eth_keystore_backend_gating(self):
+        # scrypt keystores: no OpenCL path (kernel is 1 work item per
+        # password); pbkdf2 keystores: no CUDA path (OpenCL covers them).
+        # The gates must keep the backend probe from calling the wrong one.
+        scrypt_w = btcrpass.WalletEthKeystore.load_from_filename(
+            os.path.join(WALLET_DIR, "utc-keystore-v3-scrypt-myetherwallet.json"))
+        pbkdf2_w = btcrpass.WalletEthKeystore.load_from_filename(
+            os.path.join(WALLET_DIR, "utc-keystore-v3-pbkdf2-custom.json"))
+        self.assertFalse(scrypt_w.cuda_cpu_only)
+        self.assertTrue(pbkdf2_w.cuda_cpu_only)
+        self.assertNotIn("opencl", btcrpass.available_backends(scrypt_w))
+        self.assertNotIn("cuda", btcrpass.available_backends(pbkdf2_w))
+
+    @skipUnless(can_load_eth_keyfile, "requires Eth-Keyfile module")
+    def test_eth_keystore_autosave_rebuild(self):
+        # An autosave pickle written before the precomputed verification
+        # fields existed must still verify: __setstate__ rebuilds them.
+        wallet = btcrpass.WalletEthKeystore.load_from_filename(
+            os.path.join(WALLET_DIR, "utc-keystore-v3-pbkdf2-custom.json"))
+        for attr in ("_kdf", "_salt", "_ciphertext", "_mac", "_dklen", "_c",
+                     "_fast"):
+            wallet.__dict__.pop(attr, None)
+        wallet = pickle.loads(pickle.dumps(wallet))
+        self.assertEqual(
+            wallet._return_verified_password_or_false_cpu(
+                [tstr("btcr-wrong-password-1"), tstr("btcr-test-password")]),
+            (tstr("btcr-test-password"), 2))
 
     # Make sure the Blockchain wallet loader can heuristically determine that files containing
     # base64 data that doesn't look entirely encrypted (random) are not Blockchain wallets

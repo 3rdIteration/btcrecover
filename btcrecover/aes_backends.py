@@ -102,6 +102,18 @@ def _pp_cbc_encrypt(key, iv, data):
     return bytes(result)
 
 
+def _pp_ofb_crypt(key, iv, data):
+    """Encrypt or decrypt, which is the same in OFB mode."""
+    from lib.pyaes import AES as _AES
+    aes = _AES(key)
+    keystream = iv
+    result = bytearray()
+    for block in _split_blocks(data):
+        keystream = bytes(aes.encrypt(keystream))
+        result.extend(b ^ k for b, k in zip(block, keystream))
+    return bytes(result)
+
+
 # ---------------------------------------------------------------------------
 # Pure-python cipher wrappers
 # ---------------------------------------------------------------------------
@@ -111,7 +123,7 @@ class _PurePythonAES:
         self._mode = mode
         if mode == MODE_ECB:
             self._key = key
-        elif mode == MODE_CBC:
+        elif mode in (MODE_CBC, MODE_OFB):
             self._key = key
             self._iv = args[0] if args else kwargs.get('iv', b'\x00' * 16)
         elif mode == MODE_GCM:
@@ -120,18 +132,24 @@ class _PurePythonAES:
                 nonce = kwargs.get('iv', b'\x00' * 12)
             from lib.aes_gcm import _AES_GCM_Cipher
             self._gcm_impl = _AES_GCM_Cipher(key, nonce)
+        else:
+            raise ValueError("mode %d is not supported" % mode)
 
     def encrypt(self, data):
         if self._mode == MODE_ECB:
             return _pp_ecb_encrypt(self._key, data)
         elif self._mode == MODE_CBC:
             return _pp_cbc_encrypt(self._key, self._iv, data)
+        elif self._mode == MODE_OFB:
+            return _pp_ofb_crypt(self._key, self._iv, data)
 
     def decrypt(self, data):
         if self._mode == MODE_ECB:
             return _pp_ecb_decrypt(self._key, data)
         elif self._mode == MODE_CBC:
             return _pp_cbc_decrypt(self._key, self._iv, data)
+        elif self._mode == MODE_OFB:
+            return _pp_ofb_crypt(self._key, self._iv, data)
         elif self._mode == MODE_GCM:
             return self._gcm_impl.decrypt(data)
 
