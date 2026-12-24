@@ -57,11 +57,12 @@ BITCOIN_LIKE_DATASETS = {
 ETHEREUM_DATASET = "bigquery-public-data.crypto_ethereum"
 DATASETS = dict(BITCOIN_LIKE_DATASETS, ETH=ETHEREUM_DATASET)
 
-# The tables containing Ethereum addresses. Each has from_address and to_address columns.
-ETHEREUM_TABLES = {
-    "basic": ("transactions", "token_transfers"),
-    "full": ("transactions", "token_transfers", "traces"),
-}
+# Google's list of Ethereum accounts, including those which are now empty
+ETHEREUM_ACCOUNTS = "bigquery-public-data.goog_blockchain_ethereum_mainnet_us.accounts"
+# This was checked in December 2026 against everyone who received ETH on some sample days. Excluding
+# contracts, about 0.1% or less of them were missing from it until June 2025, but up to 7% in 2026. So from
+# this date on, get the recipients directly. Doing so for the entire blockchain is a lot more expensive.
+ETHEREUM_ACCOUNTS_INCOMPLETE_SINCE = datetime.datetime(2025, 7, 1)
 
 
 def bitcoin_like_query(dataset, since=None):
@@ -76,21 +77,36 @@ def bitcoin_like_query(dataset, since=None):
             "WHERE {}").format(dataset, where)
 
 
-def ethereum_query(dataset, tables, since=None):
-    """Return a query for all the unique addresses which are in either of the columns of these tables"""
-    where = "LENGTH(address) = 42"
-    if since:
-        where += "\n  AND block_timestamp >= TIMESTAMP '{:%Y-%m-%d}'".format(since)
-    selects = ["SELECT address\nFROM `{}.{}`, UNNEST([from_address, to_address]) AS address\nWHERE {}"
-               .format(dataset, table, where) for table in tables]
+def ethereum_query(dataset, complete=False, since=None):
+    """Return a query for all the unique addresses which have received ETH or a token
+
+    This includes every address with a balance of either. Calculating the actual token
+    balances is more expensive, and would exclude some addresses which do have one,
+    because not all tokens record every change to a balance as a transfer.
+
+    :param complete: whether to get all the recipients of ETH directly, instead of using ETHEREUM_ACCOUNTS
+    """
+    def recipients(table, start):
+        select = "SELECT to_address AS address FROM `{}.{}`".format(dataset, table)
+        if start:
+            select += " WHERE block_timestamp >= TIMESTAMP '{:%Y-%m-%d}'".format(start)
+        return select
+
+    # traces includes ETH received from transactions as well as from contracts
+    if complete or since:
+        selects = [recipients("traces", since)]
+    else:
+        selects = ["SELECT DISTINCT address FROM `{}`".format(ETHEREUM_ACCOUNTS),
+                   recipients("traces", ETHEREUM_ACCOUNTS_INCOMPLETE_SINCE)]
+    selects.append(recipients("token_transfers", since))
     # Converting from hex halves the size of the results
-    return ("SELECT DISTINCT FROM_HEX(SUBSTR(address, 3)) AS address\nFROM (\n{}\n)"
-            .format("\nUNION ALL\n".join(selects)))
+    return ("SELECT DISTINCT FROM_HEX(SUBSTR(address, 3)) AS address\nFROM (\n  {}\n)\nWHERE LENGTH(address) = 42"
+            .format("\n  UNION ALL ".join(selects)))
 
 
-def create_query(coin, eth_tables="basic", since=None):
+def create_query(coin, eth_complete=False, since=None):
     if coin == "ETH":
-        return ethereum_query(ETHEREUM_DATASET, ETHEREUM_TABLES[eth_tables], since)
+        return ethereum_query(ETHEREUM_DATASET, eth_complete, since)
     return bitcoin_like_query(BITCOIN_LIKE_DATASETS[coin], since)
 
 
@@ -231,9 +247,9 @@ def create_parser():
     parser.add_argument("--dry-run", action="store_true", help="only display the query and its cost")
     parser.add_argument("--since", metavar="YYYY-MM-DD", type=lambda text: datetime.datetime.strptime(text, "%Y-%m-%d"),
                         help="only include addresses used since this date (UTC), for adding to an existing AddressDB")
-    parser.add_argument("--eth-tables", choices=sorted(ETHEREUM_TABLES), default="basic",
-                        help="basic: addresses used in transactions and token transfers. full: also include those which only "
-                             "ever received ETH from a contract, which costs much more (default: %(default)s)")
+    parser.add_argument("--eth-complete", action="store_true",
+                        help="get everyone who ever received ETH from the blockchain itself, instead of mostly from Google's "
+                             "list of accounts; this finds very few extra addresses, but costs about twice as much")
     parser.add_argument("--output", metavar="FOLDER", help="where to save the address lists (default: addresses-COIN-DATE)")
     parser.add_argument("--yes", action="store_true", help="don't ask for confirmation before running a query that can cost money")
     return parser
@@ -279,7 +295,7 @@ def download(args, bigquery, client, storage_client, not_found_error):
     if os.path.exists(folder):
         sys.exit("'{}' already exists, please move it or specify a different folder with --output".format(folder))
 
-    query = create_query(args.coin, args.eth_tables, args.since)
+    query = create_query(args.coin, args.eth_complete, args.since)
     query_bytes = estimate_query(bigquery, client, query)
     if args.dry_run:
         print("\n" + query + "\n")

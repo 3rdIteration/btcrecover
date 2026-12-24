@@ -163,10 +163,23 @@ class TestBigQueryLists(unittest.TestCase):
         client.fail_download = True
         client.batch_len = 1
         client.addresses *= 2
-        for arguments in (("ETH",), ("ETH", "--eth-tables", "full"), ("ETH", "--since", "2026-11-01"), ("BTC",)):
+        for arguments in (("ETH",), ("ETH", "--eth-complete"), ("ETH", "--since", "2026-11-01"), ("BTC",)):
             with self.assertRaises(OSError):
                 self.download(client, *arguments)
         self.assertEqual(len(client.billed_queries), 4)
+
+    def test_ethereum_queries(self):
+        since = datetime.datetime(2026, 11, 5)
+        default = bigquery_lists.create_query("ETH")
+        self.assertIn(".accounts`", default)
+        self.assertIn("traces` WHERE block_timestamp >= TIMESTAMP '2025-07-01'", default)
+        self.assertIn("token_transfers`\n", default)  # i.e. all of it
+        self.assertNotIn(".accounts`", bigquery_lists.create_query("ETH", eth_complete=True))
+        # Updates only need what's new, and mustn't rely on the list of accounts being up to date
+        for complete in (True, False):
+            update = bigquery_lists.create_query("ETH", complete, since)
+            self.assertNotIn(".accounts`", update)
+            self.assertEqual(update.count("WHERE block_timestamp >= TIMESTAMP '2026-11-05'"), 2)
 
     def test_missing_addresses(self):
         with self.assertRaisesRegex(ValueError, "only 1 of 2"):

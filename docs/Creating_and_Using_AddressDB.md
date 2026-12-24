@@ -181,6 +181,24 @@ Google hosts copies of several blockchains which can be searched using BigQuery.
 
 For BTC, BCH and LTC it's better to [use block files](#creating-an-addressdb-from-blockchain-data) if you have them. That's free, and doesn't depend on Google keeping its data up to date.
 
+**How up to date is it?**
+
+Several of the datasets are no longer being updated, even though they are still available. A wallet that was first used after its dataset stopped can't be found using it. This was checked on 24 December 2026, use `--status` to check it again:
+
+| Blockchain       | Supported by the script | Latest data    |
+| -----------------|:-----------------------:|----------------|
+| Bitcoin          | Yes                     | Current        |
+| Ethereum         | Yes                     | Current        |
+| Litecoin         | Yes                     | June 2026      |
+| Dogecoin         | Yes                     | November 2024  |
+| Bitcoin Cash     | Yes                     | May 2024       |
+| Arbitrum, Avalanche (C-Chain), Cronos, Optimism, Polygon, Tron | No | Current |
+| XRP              | No                      | March 2024     |
+| Dash             | No                      | May 2023       |
+| Zilliqa          | No                      | September 2022 |
+| Zcash            | No                      | May 2022       |
+| Ethereum Classic | No                      | November 2020  |
+
 **Setup (only needed once)**
 
  1. Install the required modules:
@@ -211,7 +229,7 @@ For BTC, BCH and LTC it's better to [use block files](#creating-an-addressdb-fro
 
     python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01
 
-**Ethereum addresses:** by default, this includes all addresses that sent or received a transaction or a token. It doesn't include addresses which have only ever received ETH from a contract, which includes withdrawals from some exchanges. To include these too add `--eth-tables full`, which reads much more data.
+**Ethereum addresses:** this includes every address that has a balance of ETH or a token, as well as nearly all of those which had one previously but are now empty. For ETH received before July 2025, it relies on Google's own list of accounts. In tests this was missing about 1 in 1,000 (or fewer) of the addresses that received ETH, not including contracts. Adding `--eth-complete` gets these from the blockchain itself instead, but costs about twice as much.
 
 **If signing in doesn't work,** install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and run `gcloud auth application-default login`. The script uses this automatically.
 
