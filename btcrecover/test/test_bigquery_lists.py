@@ -174,6 +174,14 @@ class TestBigQueryLists(unittest.TestCase):
                 bigquery_lists.write_address_lists([FakeBatch(["a"])], self.folder, 2)
         self.assertFalse(os.path.exists(self.folder))
 
+    def test_choose_project(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bigquery_lists.choose_project(["only-one"]), "only-one")
+        with self.assertRaisesRegex(SystemExit, "--project first\n  --project second"):
+            bigquery_lists.choose_project(["second", "first"])
+        with self.assertRaisesRegex(SystemExit, "Create one for free"):
+            bigquery_lists.choose_project([])
+
     def test_out_of_date(self):
         self.assertNotIn("OUT OF DATE", bigquery_lists.describe_age(LATEST, LATEST + datetime.timedelta(days=2)))
         self.assertIn("OUT OF DATE", bigquery_lists.describe_age(LATEST, LATEST + datetime.timedelta(days=30)))

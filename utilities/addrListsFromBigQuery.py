@@ -193,12 +193,25 @@ def get_client(bigquery, project, login):
         import pydata_google_auth
         import pydata_google_auth.cache
         cache = pydata_google_auth.cache.REAUTH if login else pydata_google_auth.cache.READ_WRITE
-        print("Signing in to Google, please continue in your web browser if it opens ...")
+        print("Signing in to Google, please continue in your web browser if it opens (it won't if you're already signed in) ...")
         credentials = pydata_google_auth.get_user_credentials(SCOPES, credentials_cache=cache)
     if not project:
-        sys.exit("Please specify the id of your Google Cloud project with --project "
-                 "(you can create one for free at https://console.cloud.google.com/projectcreate)")
+        # (this client's own project isn't used for listing them)
+        projects = list(bigquery.Client(project="none", credentials=credentials).list_projects())
+        project = choose_project([project.project_id for project in projects])
     return bigquery.Client(project=project, credentials=credentials, location=LOCATION), credentials
+
+
+def choose_project(project_ids):
+    """Return the user's only project, or exit with instructions if there isn't exactly one"""
+    if len(project_ids) == 1:
+        print("Using your Google Cloud project '{}'".format(project_ids[0]))
+        return project_ids[0]
+    if project_ids:
+        sys.exit("Please specify which of your Google Cloud projects to use, by adding one of these:\n" +
+                 "\n".join("  --project " + project_id for project_id in sorted(project_ids)))
+    sys.exit("You need a Google Cloud project. Create one for free at https://console.cloud.google.com/projectcreate "
+             "and then try again")
 
 
 def confirm(question):
@@ -212,7 +225,7 @@ def create_parser():
     parser = argparse.ArgumentParser(
         description="Downloads lists of all the addresses which have been used on a blockchain from Google BigQuery")
     parser.add_argument("coin", nargs="?", type=str.upper, choices=sorted(DATASETS), help="which blockchain to download")
-    parser.add_argument("--project", metavar="ID", help="your Google Cloud project, which any costs are billed to")
+    parser.add_argument("--project", metavar="ID", help="your Google Cloud project, which any costs are billed to (not needed if you only have one)")
     parser.add_argument("--login", action="store_true", help="sign in again, e.g. to use a different Google account")
     parser.add_argument("--status", action="store_true", help="only display how up-to-date the data for each blockchain is")
     parser.add_argument("--dry-run", action="store_true", help="only display the query and its cost")
@@ -239,7 +252,7 @@ def main(arguments=None):
         import pydata_google_auth  # noqa: F401 -- used by get_client()
     except ImportError as e:
         sys.exit("ERROR: Cannot import {} which is required for downloading from BigQuery, install everything it needs via "
-                 "'pip3 install google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth'"
+                 "'pip3 install -r requirements.txt google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth'"
                  .format(e.name or e))
     from google.api_core.exceptions import GoogleAPIError, NotFound
     from google.auth.exceptions import GoogleAuthError

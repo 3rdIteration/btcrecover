@@ -185,23 +185,23 @@ For BTC, BCH and LTC it's better to [use block files](#creating-an-addressdb-fro
 
  1. Install the required modules:
 
-        pip3 install google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth
+        pip3 install -r requirements.txt google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth
 
- 2. [Create a Google Cloud project](https://console.cloud.google.com/projectcreate), and note its ID.
+ 2. [Create a Google Cloud project](https://console.cloud.google.com/projectcreate). If you already have several, add `--project` followed by a project's ID to each of the commands below. Leaving it out lists them.
 
 **Usage**
 
  1. Check how up to date the data for each blockchain is. If your wallet was first used after this date then its addresses won't be included. You will be asked to sign in to Google the first time.
 
-        python utilities/addrListsFromBigQuery.py --status --project YOUR-PROJECT-ID
+        python utilities/addrListsFromBigQuery.py --status
 
  2. See how much data the query will read, and its cost. This doesn't run the query.
 
-        python utilities/addrListsFromBigQuery.py ETH --dry-run --project YOUR-PROJECT-ID
+        python utilities/addrListsFromBigQuery.py ETH --dry-run
 
  3. Run the query and download the addresses. This displays the cost again, and asks before running it.
 
-        python utilities/addrListsFromBigQuery.py ETH --project YOUR-PROJECT-ID
+        python utilities/addrListsFromBigQuery.py ETH
 
  4. Run the `create-address-db.py` command which is displayed at the end.
 
@@ -209,7 +209,7 @@ For BTC, BCH and LTC it's better to [use block files](#creating-an-addressdb-fro
 
 **Updating an existing AddressDB:** use `--since` with the date that the previous download finished at (which it displays), and then use `--update` with `create-address-db.py`. This reads much less data.
 
-    python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01 --project YOUR-PROJECT-ID
+    python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01
 
 **Ethereum addresses:** by default, this includes all addresses that sent or received a transaction or a token. It doesn't include addresses which have only ever received ETH from a contract, which includes withdrawals from some exchanges. To include these too add `--eth-tables full`, which reads much more data.
 
