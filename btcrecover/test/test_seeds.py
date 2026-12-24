@@ -1299,6 +1299,35 @@ class TestRecoveryFromAddress(unittest.TestCase):
         self.address_tester(btcrseed.WalletRipple, "rJGNUmwiYDwXEsLzUFV9njhP3syrDvA6hs", 2,
                             "certain come keen collect slab gauge photo inside mechanic deny leader drop")
 
+    def test_walletripple_family_seed_entropy(self):
+        # ELLIPAL-style: the 12 word BIP39 entropy is used directly as the XRP family seed
+        self.address_tester(btcrseed.WalletRippleFamilySeed, "rPucM9Rs6nuUKYDXT7qDjAJYVASXhVCPDk", 1,
+                            "hurry fame stable post defense struggle venture asthma tortoise key prize void")
+
+    def test_walletripple_family_seed_entropy_24_words(self):
+        # For 24 words the last 16 bytes of the 32 byte entropy are the XRP family seed
+        self.address_tester(btcrseed.WalletRippleFamilySeed, "rGFwKGpDTnwShZA3Pe2T6Uuvd2cq67sg9i", 1,
+                            "unveil canyon staff nice derive cram series rose satisfy page soul march "
+                            "jacket mass picnic hip siren apple address easy donor fiber great rebuild")
+
+    def test_walletripple_family_seed_known_vector(self):
+        # Family seed shEXmGSPCb1LcoimroMz6UkLcDC4Q is the entropy of the mnemonic above
+        entropy = bytes.fromhex("6faa4f4f545397aebc9070e58f42ad7a")
+        self.assertEqual(btcrseed.xrp_encode_family_seed(entropy), "shEXmGSPCb1LcoimroMz6UkLcDC4Q")
+        account_index, privkey, pubkey = next(btcrseed.xrp_family_seed_keys(entropy))
+        self.assertEqual(account_index, 0)
+        self.assertEqual(privkey.hex(), "e02437b0c3be74935ad6f09de73d3ef510a9bbf311691fd8d352f71f6950230a")
+
+    def test_walletripple_family_seed_rejects_opencl(self):
+        wallet = btcrseed.WalletRippleFamilySeed.create_from_params(
+            addresses=["rPucM9Rs6nuUKYDXT7qDjAJYVASXhVCPDk"], address_limit=1)
+        self.assertFalse(hasattr(wallet, "_return_verified_password_or_false_opencl"))
+
+    def test_walletripple_atomic(self):
+        # Atomic Wallet: first 16 bytes of the chain code at m/44'/144'/0'/0/0 used as the XRP family seed
+        self.address_tester(btcrseed.WalletRippleAtomic, "r9doXsrUkunFHNNiTNCfU2ypLkDcxvPw1q", 1,
+                            "certain come keen collect slab gauge photo inside mechanic deny leader drop")
+
     def test_walletstacks_bip44(self):
         self.address_tester(btcrseed.WalletStacks, "SP11KHP08F4KQ06MWESBY48VMXRBK5NB0FSCRP779", 2,
                             "ocean hidden kidney famous rich season gloom husband spring convince attitude boy")

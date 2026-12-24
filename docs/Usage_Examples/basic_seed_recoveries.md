@@ -41,7 +41,7 @@ It will automatically run through four search phases that should take a few hour
 
 **Wallets with Compatibility Issues**(Due to not following derivation standards...)
 
-* Atomic Wallet. (Non-Standard derivation for ETH (And all ERC20 tokens), needs to be used with the `--checksinglexpubaddress`, XRP)
+* Atomic Wallet. (Non-Standard derivation for ETH (And all ERC20 tokens), needs to be used with the `--checksinglexpubaddress`. XRP is supported with `--wallet-type rippleatomic`)
 * Abra Wallet. (Non-Standard seed format, first word is Non-BIP39 "at", the last 12 are BIP39 (and checksum) but unable to reproduce derivation)
 
 ## Examples
@@ -124,6 +124,19 @@ python seedrecover.py --wallet-type polkadotsubstrate --addrs 13SsWBQSN6Se72PCaM
 One missing word, secret derivation path of "//hard/soft///btcr-test-password" The soft/hard derivation path is passed to the program via the --substrate-path argument and the password is treated the same as a passphrase (Without the leading ///)
 ```
 python seedrecover.py --wallet-type polkadotsubstrate --addrs 12uMBgecqfkHTYZE4GFRx847CwR7sfs2bTdPbPLpzeMDGFwC --mnemonic "toilet assume drama keen dust warrior stick quote palace imitate music disease" --passphrase-arg btcr-test-password --substrate-path //hard/soft
+```
+
+### Non-BIP44 Ripple (XRP) Recoveries
+Some wallets don't use the standard `m/44'/144'/0'/0/0` derivation for XRP. Instead they turn the mnemonic into an XRP "family seed" (the `s...` secret used by the XRP Ledger's original key scheme) and derive the account from that. These wallet types print the recovered family seed, which can be imported into any XRP wallet that accepts a secret.
+
+`ripplefamilyseed` - The last 16 bytes of the mnemonic's BIP39 entropy are used directly as the family seed (Eg: the non-BIP44 XRP address from ELLIPAL). For a 12 word mnemonic this is the whole entropy, for a 24 word mnemonic it is the second half. There is no PBKDF2 step, so this is very fast, but GPU acceleration and BIP39 passphrases aren't supported. Address generation limit is the number of family seed account indexes to check (XRP wallets only use index 0, so leave it at 1).
+```
+python seedrecover.py --wallet-type ripplefamilyseed --addrs rPucM9Rs6nuUKYDXT7qDjAJYVASXhVCPDk --mnemonic "hurry fame stable post defense struggle venture asthma tortoise key prize void" --addr-limit 1
+```
+
+`rippleatomic` - Atomic Wallet. The standard BIP39 seed is derived to `m/44'/144'/0'/0/0`, then the first 16 bytes of that node's chain code are used as the family seed.
+```
+python seedrecover.py --wallet-type rippleatomic --addrs r9doXsrUkunFHNNiTNCfU2ypLkDcxvPw1q --mnemonic "certain come keen collect slab gauge photo inside mechanic deny leader drop" --addr-limit 1
 ```
 
 ### Basic Stacks Recoveries
