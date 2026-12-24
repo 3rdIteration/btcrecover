@@ -3815,6 +3815,39 @@ def default_performance_base_password_generator():
         yield tstr("Measure Performance ") + tstr(i)
 
 
+# Returns the regex which finds the first wildcard in the format %[[min,]max][caseflag]type where
+# caseflag == "i" if present and type is one of: wildcard_keys, "<", ">", or "-"
+# (e.g. "%d", "%-", "%2n", "%1,3ia", etc.), or type is of the form "[custom-wildcard-set]", or
+# for backreferences type is of the form: [ ";file;" ["#"] | ";#" ] "b"  <--brackets denote options
+def get_wildcard_re():
+    global wildcard_re
+    if not wildcard_re:
+        wildcard_re = re.compile(
+            r"%(?:(?:(?P<min>\d+),)?(?P<max>\d+))?(?P<nocase>i)?(?:(?P<type>[{}<>-])|\[(?P<custom>.+?)\]|(?:;(?:(?P<bfile>.+?);)?(?P<bpos>\d+)?)?(?P<bref>b))" \
+            .format(wildcard_keys))
+    return wildcard_re
+
+
+# Splits a password at each of its %e (or %f) wildcards, so that new_value.join(the_result) replaces
+# all of them. This has to look at every wildcard from left to right, because the text "%e" isn't
+# always a wildcard: it can also start inside of another one, e.g. %%e (an escaped percent), %2%e
+# (two of them) or %[%e] (a custom set). On the other hand, %%%e is an escaped percent and then a %e
+def split_at_same_value_wildcard(password_with_wildcards, wildcard):
+    # The regex isn't needed if there are none, or if every percent sign is part of this text
+    count = password_with_wildcards.count(wildcard)
+    if count == 0 or count == password_with_wildcards.count("%"):
+        return password_with_wildcards.split(wildcard)
+
+    pieces      = []
+    piece_start = 0
+    for match in get_wildcard_re().finditer(password_with_wildcards):
+        if match.group() == wildcard:
+            pieces.append(password_with_wildcards[piece_start:match.start()])
+            piece_start = match.end()
+    pieces.append(password_with_wildcards[piece_start:])
+    return pieces
+
+
 # This generator function expands (or contracts) all wildcards in the string passed
 # to it, or if there are no wildcards it simply produces the string unchanged. The
 # prior_prefix argument is only used internally while recursing, and is needed to
@@ -3825,28 +3858,25 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
     if isinstance(password_with_wildcards, list):
         password_with_wildcards = " ".join(password_with_wildcards)
 
-    if prior_prefix is None: prior_prefix = tstr()
-
     # Quick check to see if any wildcards are present
     if tstr("%") not in password_with_wildcards:
         # If none, just produce the string and end
-        yield prior_prefix + password_with_wildcards
+        yield password_with_wildcards if prior_prefix is None else prior_prefix + password_with_wildcards
         return
 
-    # %e and %f are special types of wildcards which can both be customised AND can occur multiple times, but always have the same value
-    if "%e" in password_with_wildcards:
-        for wildcard in wildcard_sets["e"]:
-            loop_password_with_wildcards = password_with_wildcards.replace("%e", wildcard)
-            for password_expanded in expand_wildcards_generator(loop_password_with_wildcards):
-                yield password_expanded
-        return
+    # When recursing with a prior_prefix, all of the %e and %f wildcards have already been replaced below
+    if prior_prefix is None:
+        prior_prefix = tstr()
 
-    if "%f" in password_with_wildcards:
-        for wildcard in wildcard_sets["f"]:
-            loop_password_with_wildcards = password_with_wildcards.replace("%f", wildcard)
-            for password_expanded in expand_wildcards_generator(loop_password_with_wildcards):
-                yield password_expanded
-        return
+        # %e and %f are special types of wildcards which can both be customised AND can occur multiple times, but always have the same value
+        if "%e" in password_with_wildcards or "%f" in password_with_wildcards:  # a quick check; these might not be wildcards
+            for wildcard_type in "ef":
+                pieces = split_at_same_value_wildcard(password_with_wildcards, "%" + wildcard_type)
+                if len(pieces) > 1:
+                    for wildcard in wildcard_sets[wildcard_type]:
+                        for password_expanded in expand_wildcards_generator(wildcard.join(pieces)):
+                            yield password_expanded
+                    return
 
     # Copy a few globals into local for a small speed boost
     l_range = range
@@ -3854,16 +3884,8 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
     l_min    = min
     l_max    = max
 
-    # Find the first wildcard parameter in the format %[[min,]max][caseflag]type where
-    # caseflag == "i" if present and type is one of: wildcard_keys, "<", ">", or "-"
-    # (e.g. "%d", "%-", "%2n", "%1,3ia", etc.), or type is of the form "[custom-wildcard-set]", or
-    # for backreferences type is of the form: [ ";file;" ["#"] | ";#" ] "b"  <--brackets denote options
-    global wildcard_re
-    if not wildcard_re:
-        wildcard_re = re.compile(
-            r"%(?:(?:(?P<min>\d+),)?(?P<max>\d+))?(?P<nocase>i)?(?:(?P<type>[{}<>-])|\[(?P<custom>.+?)\]|(?:;(?:(?P<bfile>.+?);)?(?P<bpos>\d+)?)?(?P<bref>b))" \
-            .format(wildcard_keys))
-    match = wildcard_re.search(password_with_wildcards)
+    # Find the first wildcard
+    match = (wildcard_re or get_wildcard_re()).search(password_with_wildcards)
     assert match, "expand_wildcards_generator: parsed valid wildcard spec"
 
     password_prefix      = password_with_wildcards[0:match.start()]          # no wildcards present here,
