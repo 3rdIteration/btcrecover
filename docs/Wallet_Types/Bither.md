@@ -29,6 +29,8 @@ Combine with the [typos engine](../Typos_Quick_Start_Guide.md) or a
 ## Notes ##
 
 * Bither keys are protected with scrypt, so the search is relatively slow per
-  guess.
+  guess. The scrypt KDF is GPU-accelerated via the CUDA backend on NVIDIA GPUs
+  (auto-selected, or force it with `--enable-cuda` — see
+  [GPU Acceleration](../GPU_Acceleration.md)).
 * You can run this **offline** with an extract script — see
   [Creating Wallet Extracts](../Extract_Scripts.md#usage-for-bither).

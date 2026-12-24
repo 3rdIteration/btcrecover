@@ -1,6 +1,6 @@
 ---
 name: install-btcrecover-macos
-description: Install BTCRecover on macOS using Homebrew Python and a virtual environment, with Apple Silicon (M1/M2/M3) and Rust prerequisite notes.
+description: Install BTCRecover on macOS using Homebrew Python and a virtual environment, with the known-good Python 3.13 setup and Apple Silicon (M1/M2/M3) notes.
 ---
 
 # Install BTCRecover — macOS
@@ -46,20 +46,20 @@ If both work, skip install. Also check `./btcrecover/` and `./btcrecover-master/
 
 ## Step 2 – Install
 
-> **Use Python 3.13 if you can.** Python 3.10–3.13 ship pre-built `coincurve`
-> wheels (fastest backend). Python 3.14+ has no coincurve wheel — see the
-> Windows skill Step 3 / `docs/INSTALL.md` for the `wallycore` fallback.
+> **Use Python 3.13, installed as `python@3.13`.** Plain `brew install python` installs
+> the newest Python (currently 3.15), which has no `wallycore` wheel. The
+> steps below are run in BTCRecover's CI on macOS.
 
 ```bash
 # Prereqs (Homebrew Python required; do not use system Python for packages)
-brew install python git
+brew install python@3.13 python-tk@3.13 git
 
 # Clone
 git clone https://github.com/3rdIteration/btcrecover.git
 cd btcrecover
 
 # Virtual environment (REQUIRED on macOS)
-python3 -m venv venv
+python3.13 -m venv venv
 source venv/bin/activate
 
 # Base requirements
@@ -73,14 +73,17 @@ python3 seedrecover.py --help
 
 ## Step 3 – Apple Silicon (M1/M2/M3) notes
 
-Most packages build fine via Homebrew Python on Apple Silicon. If a
-requirements-full install fails due to missing Rust (for cryptography/pynacl
-source builds):
+On Python 3.13 nothing needs Rust. A few small packages in `requirements-full.txt` are
+compiled during installation, using Apple's Command Line Tools (installed along with
+Homebrew):
 
 ```bash
-brew install rust
 python3 -m pip install -r requirements-full.txt
 ```
+
+If pip tries to build `wallycore` or `coincurve` from source, the virtual environment is
+using the wrong Python. Check with `python3 --version`, then recreate it with
+`python3.13 -m venv venv`.
 
 ## Step 4 – Targeted extras (add only what the wallet type needs)
 
@@ -95,11 +98,10 @@ After base install, add extras only when needed:
 
 Use `requirements-full.txt` for multi-package installs or unclear wallet type.
 
-> **Python 3.14 note:** `requirements-full.txt` cannot be installed on Python
-> 3.14 because `bip-utils` (and dependents) hard-require `coincurve`, which has
-> no 3.14 wheel yet. Install the base `requirements.txt` (which falls back to
-> `wallycore` for secp256k1) and add HD-wallet extras only once coincurve ships
-> a 3.14 wheel. See `docs/INSTALL.md` ("Python 3.14 and coincurve").
+> **Python 3.15 note:** `requirements-full.txt` skips `bip-utils` and
+> `py_crypto_hd_wallet` on 3.15, because their dependencies have no packages there yet.
+> For Avalanche, Cosmos, Hedera, MultiversX (Elrond), Polkadot,
+> Secret Network, Solana, Tezos and Tron, use Python 3.11 to 3.14.
 
 ## Step 5 – Validate
 

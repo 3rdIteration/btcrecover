@@ -18,7 +18,7 @@ For **Wallet Mode** to be able to detect *and load every wallet type BTCRecover 
 
 If you get an error similar to **error: externally-managed-environment**, add `--break-system-packages` to the command (i.e. `pip3 install -r requirements-walletfinder.txt --break-system-packages`).
 
-**Lightweight alternative (common wallets only):** if you only care about the common wallet types (Bitcoin Core, Blockchain.com, Electrum, MultiBit, MetaMask, …) plus Mnemonic Mode, `requirements-walletfinder.txt` contains a commented-out minimal subset (just `coincurve`, `protobuf`, `pycryptodome`, and `shamir-mnemonic`). Comment out the `-r requirements-full.txt` line and uncomment that subset for a much smaller/faster install. Note that some wallet types (e.g. certain Ethereum keystores, SLIP39 device wallets, and various altcoin wallets) may then be skipped in Wallet Mode.
+**Lightweight alternative (common wallets only):** if you only care about the common wallet types (Bitcoin Core, Blockchain.com, Electrum, MultiBit, MetaMask, …) plus Mnemonic Mode, `requirements-walletfinder.txt` contains a commented-out minimal subset (just `wallycore`, `protobuf`, `pycryptodome`, and `shamir-mnemonic`). Comment out the `-r requirements-full.txt` line and uncomment that subset for a much smaller/faster install. Note that some wallet types (e.g. certain Ethereum keystores, SLIP39 device wallets, and various altcoin wallets) may then be skipped in Wallet Mode.
 
 Once the requirements are installed, run the script with Python from the repository root, for example:
 

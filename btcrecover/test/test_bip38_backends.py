@@ -3,10 +3,11 @@
 import hashlib
 import pickle
 import unittest
+import warnings
 from unittest import mock
 
 from btcrecover import aes_backends, crypto_backends
-from btcrecover.btcrpass import wallets
+from btcrecover.btcrpass import bip38, wallets
 from lib.cashaddress import base58
 from lib.pyaes import AESModeOfOperationECB
 
@@ -32,7 +33,7 @@ class TestBIP38Backends(unittest.TestCase):
     def _address_hash(self, secret, compressed):
         pubkey = self.reference_pubkey(secret, compressed=compressed)
         address = base58.b58encode_check(
-            b"\x00" + wallets.hash160(pubkey)
+            b"\x00" + bip38.hash160(pubkey)
         )
         return _double_sha256(address.encode("ascii"))[:4]
 
@@ -61,7 +62,7 @@ class TestBIP38Backends(unittest.TestCase):
                     pubkey = (crypto_backends.privkey_to_pubkey if native
                               else self.reference_pubkey)
                     with mock.patch.object(
-                        wallets, "privkey_to_pubkey", pubkey
+                        bip38, "privkey_to_pubkey", pubkey
                     ), mock.patch.object(
                         aes_backends, "_HAS_CRYPTO",
                         native and aes_backends._HAS_CRYPTO,
@@ -106,7 +107,7 @@ class TestBIP38Backends(unittest.TestCase):
                         pubkey = (crypto_backends.privkey_to_pubkey if native
                                   else self.reference_pubkey)
                         with mock.patch.object(
-                            wallets, "privkey_to_pubkey", pubkey
+                            bip38, "privkey_to_pubkey", pubkey
                         ), mock.patch.object(
                             aes_backends, "_HAS_CRYPTO",
                             native and aes_backends._HAS_CRYPTO,
@@ -155,6 +156,58 @@ class TestBIP38Backends(unittest.TestCase):
             restored = pickle.loads(pickle.dumps(wallet))
         self.assertEqual(restored.enc_privkey, wallet.enc_privkey)
         self.assertEqual(restored.has_compression_flag, True)
+
+
+class TestBackendSelection(unittest.TestCase):
+    FACTORIES = (crypto_backends._make_wallycore_backend,
+                 crypto_backends._make_coincurve_backend)
+
+    def available_backends(self):
+        for factory in self.FACTORIES:
+            try:
+                yield factory()
+            except ImportError:
+                pass
+
+    def test_default_order(self):
+        # wallycore is preferred over coincurve, and pure Python is the last resort
+        expected = [b["name"] for b in self.available_backends()] + ["purepython"]
+        with mock.patch.dict("os.environ", {"BTCR_BACKEND": ""}), \
+                warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.assertEqual(crypto_backends._select_backend()["name"], expected[0])
+
+    def test_falls_back_to_coincurve_then_purepython(self):
+        with mock.patch.dict("os.environ", {"BTCR_BACKEND": ""}), \
+                mock.patch.dict("sys.modules", {"wallycore": None}), \
+                warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                expected = crypto_backends._make_coincurve_backend()["name"]
+            except ImportError:
+                expected = "purepython"
+            self.assertEqual(crypto_backends._select_backend()["name"], expected)
+            with mock.patch.dict("sys.modules", {"coincurve": None}):
+                self.assertEqual(
+                    crypto_backends._select_backend()["name"], "purepython")
+
+    def test_invalid_public_keys_are_rejected(self):
+        generator_x = ("79be667ef9dcbbac55a06295ce870b07"
+                       "029bfcdb2dce28d959f2815b16f81798")
+        valid = bytes.fromhex("02" + generator_x)
+        invalid = {
+            "not on the curve": bytes.fromhex("02" + "00" * 31 + "05"),
+            "unknown prefix": bytes.fromhex("05" + generator_x),
+            "too short": valid[:-1],
+        }
+        for backend in self.available_backends():
+            for reason, pubkey in invalid.items():
+                with self.subTest(backend=backend["name"], reason=reason):
+                    with self.assertRaises(ValueError):
+                        backend["pubkey_from_bytes"](pubkey)
+            with self.subTest(backend=backend["name"]):
+                self.assertEqual(backend["pubkey_to_bytes"](
+                    backend["pubkey_from_bytes"](valid)), valid)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@
 
 ## Required Tests
 - Always run `python run-all-tests.py` before completing work on this repository.
+- Every wallet class needs a generator in [`btcrecover/test/wallet_generators.py`](btcrecover/test/wallet_generators.py): a function that makes a wallet with any given password, based on the vendor's code or the spec and not on BTCRecover's own code. `test_generated_wallets.py` uses it to check passwords of many lengths and styles on the CPU, with OpenCL and from the command line, and fails if a wallet class has no generator.
 
 ## WalletFinder Exclusion List
 - `walletfinder.py` skips the repository's own test wallets and example seed/key files (so `python walletfinder.py --folder .` stays clean) using the path substrings in [`walletfinder-exclusionlist.txt`](walletfinder-exclusionlist.txt).

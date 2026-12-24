@@ -3,11 +3,11 @@
 # Provides a common interface for secp256k1 public-key operations so that
 # BTCRecover can run with one of three backends, in order of preference:
 #
-#   1. coincurve   - C-backed, wraps libsecp256k1 (fast, default)
-#   2. wallycore   - C-backed, wraps libwally-core (fast alternative)
+#   1. wallycore   - C-backed, wraps libwally-core (fast, default)
+#   2. coincurve   - C-backed, wraps libsecp256k1 (fast alternative)
 #   3. pure python - bundled ecpy library (slow, always available)
 #
-# If neither coincurve nor wallycore can be imported, the pure-python backend
+# If neither wallycore nor coincurve can be imported, the pure-python backend
 # is selected and a warning is printed at import time.
 
 import hashlib
@@ -238,8 +238,11 @@ def _make_wallycore_backend():
         return bytes(w.ec_public_key_decompress(pub))
 
     def pubkey_from_bytes(b):
-        # wally operates on serialized keys; keep the bytes as the pubkey handle
-        return bytes(b)
+        # wally operates on serialized keys; keep the bytes as the pubkey handle,
+        # but reject invalid keys here (with a ValueError) just as coincurve does
+        b = bytes(b)
+        w.ec_public_key_verify(b)
+        return b
 
     def pubkey_to_bytes(pub, compressed=True):
         pub = bytes(pub)
@@ -382,13 +385,13 @@ def _select_backend():
                 RuntimeWarning,
             )
 
-    for factory in (_make_coincurve_backend, _make_wallycore_backend):
+    for factory in (_make_wallycore_backend, _make_coincurve_backend):
         try:
             return factory()
         except Exception:
             continue
     warnings.warn(
-        "Neither coincurve nor wallycore could be imported; falling back to the "
+        "Neither wallycore nor coincurve could be imported; falling back to the "
         "bundled pure-Python secp256k1 implementation. This is significantly slower "
         "and should only be used when a C-backed library cannot be installed.",
         RuntimeWarning,
@@ -427,8 +430,8 @@ def startup_banner_lines():
     at all), so the run banner states the active choices up front."""
     lines = ["Crypto backend: " + BACKEND_NAME]
     if BACKEND_NAME == "purepython":
-        lines.append("Warning: using the pure-Python secp256k1 backend; install coincurve "
-                     "or wallycore for a large (10-100x) speedup")
+        lines.append("Warning: using the pure-Python secp256k1 backend; install wallycore "
+                     "or coincurve for a large (10-100x) speedup")
     if not ripemd160_available():
         lines.append("Warning: hashlib has no ripemd160 on this system (OpenSSL 3 without the "
                      "legacy provider); using the pure-Python fallback for address hashing")

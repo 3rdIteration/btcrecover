@@ -149,7 +149,7 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
         return
 
     # Password recovery for Bitcoin core wallet (or clones)
-    elif type(loaded_wallet) is btcrecover.btcrpass.WalletBitcoinCore:
+    elif isinstance(loaded_wallet, btcrecover.btcrpass.WalletBitcoinCore):
         loaded_wallet.opencl_context_hash_iterations_sha512 = (
             loaded_wallet.opencl_algo.cl_hash_iterations_init("sha512")
         )
@@ -162,10 +162,19 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
         )
         return
 
-    # SLIP39 Passphrase recovery uses Shamir secret sharing + custom KDF, which
-    # cannot be expressed as PBKDF2. Disable OpenCL to fall back to CPU.
+    # SLIP39 Passphrase recovery: the slip39.cl kernel runs the 4 Feistel
+    # rounds of the SLIP-39 cipher per candidate (the Shamir interpolation
+    # is passphrase-independent and done on the host). Master secrets that
+    # are too long for the kernel fall back to CPU.
     elif type(loaded_wallet) is btcrecover.btcrpass.WalletSLIP39:
-        loaded_wallet.opencl_algo = -1
+        if not getattr(loaded_wallet, "_slip39_opencl_ok", False):
+            loaded_wallet.opencl_algo = -1
+            return
+        loaded_wallet.opencl_context_slip39 = (
+            loaded_wallet.opencl_algo.cl_slip39_init(
+                128, len(loaded_wallet._opencl_salt), 2 * loaded_wallet._opencl_half
+            )
+        )
         return
 
     # Password recovery for Electrum28 Wallet files
@@ -179,7 +188,8 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
     elif type(loaded_wallet) is btcrecover.btcrpass.WalletBIP39:
         loaded_wallet.opencl_context_pbkdf2_sha512 = (
             loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init(
-                "sha512", len(loaded_wallet._mnemonic.encode()), dklen
+                "sha512", len(loaded_wallet._mnemonic.encode()), dklen,
+                fast=True,
             )
         )
         return
@@ -214,9 +224,12 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
                 )
             )
         else:
+            # Mobile wallets run PBKDF2-HMAC-SHA512 over the candidate
+            # passwords (fixed salt), so use the per-password init; with
+            # dklen 32 this selects the state-precomputed fast kernel.
             loaded_wallet.opencl_context_pbkdf2_sha512 = (
-                loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init(
-                    "sha512", len(b""), 32
+                loaded_wallet.opencl_algo.cl_pbkdf2_init(
+                    "sha512", len(loaded_wallet.salt), 32
                 )
             )
         return
@@ -241,10 +254,41 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
         )
         return
 
+    # Password recovery for Ethereum UTC / Imtoken keystores. The pbkdf2
+    # variant (HMAC-SHA256, fixed salt, dkLen 32) maps exactly onto the
+    # optimised pbkdf2_sha256_32.cl kernel used by WalletMetamask above;
+    # the keccak MAC check runs on the host (microseconds vs the KDF's
+    # milliseconds). The scrypt variant deliberately stays on the CPU:
+    # memory-hard scrypt at keystore work factors (N=2^17/2^18, r=8 =>
+    # 128-256 MiB of VRAM per candidate) runs no faster than a multicore
+    # CPU — the same finding as BIP38/Warpwallet scrypt — so don't offer
+    # it. Same salt-buffer limit as HodlHodl.
+    elif (type(loaded_wallet) is btcrecover.btcrpass.WalletEthKeystore
+          or type(loaded_wallet) is btcrecover.btcrpass.WalletImtokenKeystore):
+        if (getattr(loaded_wallet, "_fast", False)
+                and loaded_wallet._kdf == "pbkdf2"
+                and loaded_wallet._dklen == 32
+                and len(loaded_wallet._salt) <= 32):
+            loaded_wallet.opencl_context_pbkdf2_sha256 = (
+                loaded_wallet.opencl_algo.cl_pbkdf2_init(
+                    "sha256", len(loaded_wallet._salt), 32
+                )
+            )
+            return
+        print("OpenCL: this Eth keystore (kdf:",
+              getattr(loaded_wallet, "_kdf", "unrecognized") +
+              ") is not GPU-accelerable; using CPU instead")
+        loaded_wallet.opencl_algo = -1
+        return
+
     # Seed Recovery for Cardano Wallets
     elif type(loaded_wallet) is btcrecover.btcrseed.WalletCardano:
+        # The seed passphrase is the password here, and can have any length
+        longest_passphrase = max(map(len, loaded_wallet._derivation_salts))
         loaded_wallet.opencl_context_pbkdf2_sha512_saltlist = (
-            loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init("sha512", 64, dklen=96)
+            loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init(
+                "sha512", max(longest_passphrase, 64), dklen=96
+            )
         )
         loaded_wallet.opencl_context_pbkdf2_sha512 = []
         for salt in loaded_wallet._derivation_salts:
@@ -259,7 +303,8 @@ def init_opencl_contexts(loaded_wallet, openclDevice=0):
     elif type(loaded_wallet) is btcrecover.btcrpass.WalletCardano:
         loaded_wallet.opencl_context_pbkdf2_sha512_saltlist = (
             loaded_wallet.opencl_algo.cl_pbkdf2_saltlist_init(
-                "sha512", len(loaded_wallet._mnemonic.encode()), dklen=64
+                "sha512", len(loaded_wallet._mnemonic.encode()), dklen=64,
+                fast=True,
             )
         )
         loaded_wallet.opencl_context_pbkdf2_sha512 = (

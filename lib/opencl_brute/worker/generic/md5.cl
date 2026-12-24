@@ -292,7 +292,7 @@ static int funcName(tag unsigned int *msg, const int msgLen_bytes)      \
     msg[padIntIndex] |= padInt[overhang];                               \
     int l = bs_int - 1 - (padIntIndex % bs_int);                        \
     l = ((l + (bs_int - 2)) % bs_int);                                  \
-    for (int i = 1; i <= l && i <= 1; i++)                              \
+    for (int i = 1; i <= l; i++)                                        \
     {                                                                   \
         msg[padIntIndex + i] = 0;                                       \
     }                                                                   \

@@ -132,7 +132,16 @@ If you need help, [your best bet is to look at my BTCRecover playlist on YouTube
  * “Offline” mode for nearly all supported wallets - use one of the [extract scripts (click for more information)](docs/Extract_Scripts.md) to extract just enough information to attempt password recovery, without giving *btcrecover* or whoever runs it access to *any* of the addresses or private keys in your Bitcoin wallet.
 
 ## Setup and Usage Tutorials ##
-BTCRecover is a Python (3.10, 3.11, 3.12, 3.13 and 3.14) script so will run on Windows, Linux, Mac and even Android environments. [See the installation guide for more info](docs/INSTALL.md)
+BTCRecover is a Python (3.11, 3.12, 3.13, 3.14 and 3.15) script so will run on Windows, Linux, Mac and even Android environments. [See the installation guide for more info](docs/INSTALL.md)
+
+**Recommended Python versions:**
+
+ * Windows and Mac: Python 3.13
+ * Ubuntu 26.04: Python 3.14 (already installed)
+ * Ubuntu 24.04, Linux Mint 22, Debian 12 and 13: the version that is already installed
+ * Android (Termux): the version that Termux provides
+
+Avoid Python 3.15 for now, as it is much slower and supports fewer wallets. [More details here](docs/INSTALL.md#which-version-of-python-should-i-use)
 
 [I have created a growing playlist](https://www.youtube.com/playlist?list=PL7rfJxwogDzmd1IanPrmlTg3ewAIq-BZJ) that covers a number of usage examples for using this tool to recover seed phrases, BIP39 passphrases, etc.
 

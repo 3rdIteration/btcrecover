@@ -70,16 +70,19 @@ if __name__ == "__main__":
         test_benchmark_docs,
         test_bip38_backends,
         test_cuda_buffer_reuse,
+        test_generated_wallets,
+        test_opencl_hashes,
         test_passwords,
+        test_slip39_opencl,
         test_worker_initialization,
     )
 
     is_coincurve_loadable = test_passwords.can_load_coincurve()
     if is_coincurve_loadable:
-        from btcrecover.test     import test_addressdb, test_addressdb_creation, test_api, test_bigquery_lists, test_seed_hmac, test_seeds, test_walletfinder
+        from btcrecover.test     import test_addressdb, test_addressdb_creation, test_api, test_bigquery_lists, test_seed_hmac, test_seeds, test_walletfinder, test_cli_usage
         from btcrecover.btcrseed import full_version
     else:
-        from btcrecover.test     import test_walletfinder
+        from btcrecover.test     import test_walletfinder, test_cli_usage
         from btcrecover.btcrpass import full_version
 
     # Add two new arguments to those already provided by main()
@@ -246,13 +249,18 @@ if __name__ == "__main__":
     results = main(test_passwords, exit=False, buffer= not args.no_buffer).result
     accumulate_results(results)
 
-    print("\n** Testing crypto backends, worker initialization and benchmarks **")
+    print("\n** Testing crypto backends, OpenCL hashes, worker initialization and benchmarks **")
     for test_module in (
-        test_bip38_backends, test_cuda_buffer_reuse, test_worker_initialization,
-        test_benchmark, test_benchmark_docs,
+        test_bip38_backends, test_cuda_buffer_reuse, test_opencl_hashes,
+        test_slip39_opencl, test_worker_initialization, test_benchmark,
+        test_benchmark_docs,
     ):
         results = main(test_module, exit=False, buffer=not args.no_buffer).result
         accumulate_results(results)
+
+    print("\n** Testing every wallet type with generated wallets **")
+    results = main(test_generated_wallets, exit=False, buffer=not args.no_buffer).result
+    accumulate_results(results)
 
     if is_coincurve_loadable:
         print("\n** Testing seed recovery **")
@@ -279,6 +287,10 @@ if __name__ == "__main__":
 
     print("\n** Testing walletfinder **")
     results = main(test_walletfinder, exit=False, buffer= not args.no_buffer).result
+    accumulate_results(results)
+
+    print("\n** Testing end-to-end command-line usage **")
+    results = main(test_cli_usage, exit=False, buffer= not args.no_buffer).result
     accumulate_results(results)
 
     print("\n\n*** Full Results ***")

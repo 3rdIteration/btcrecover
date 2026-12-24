@@ -70,7 +70,7 @@ except:
 
 # Import modules from requirements.txt
 # secp256k1 public-key operations are provided by btcrecover.crypto_backends,
-# which prefers coincurve, falls back to wallycore, and finally to a bundled
+# which prefers wallycore, falls back to coincurve, and finally to a bundled
 # pure-Python implementation (emitting a warning when the slow path is used).
 from btcrecover.crypto_backends import (
     privkey_to_pubkey,
@@ -1309,9 +1309,10 @@ def show_mnemonic_gui(mnemonic_sentence, path_coin):
     tk_root.mainloop()  # blocks until the user closes the window
     pause_at_exit = False
 
-# Wallet classes live in wallets.py but remain bound in this module's namespace
-# (same class objects) for the public surface and for identity checks; the
-# import must stay at the end of the module so every helper the wallet classes
-# star-import already exists.  Importing wallets also runs the
-# @register_selectable_wallet_class decorators in original source order.
+# Wallet classes live in the per-family modules re-exported by wallets.py,
+# but remain bound in this module's namespace (same class objects) for the
+# public surface and for identity checks; the import must stay at the end of
+# the module so every helper the wallet classes star-import already exists.
+# Importing wallets also runs the @register_selectable_wallet_class
+# decorators (order across the family modules is documented in wallets.py).
 from .wallets import *  # noqa: E402,F401,F403

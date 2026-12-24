@@ -6,7 +6,7 @@ import struct
 import unittest
 from unittest import mock
 
-from btcrecover.btcrseed import wallets
+from btcrecover.btcrseed import bip32, wallets
 
 
 class TestAddressHmac(unittest.TestCase):
@@ -39,7 +39,7 @@ class TestAddressHmac(unittest.TestCase):
                 wallet._address_start_index = start
                 wallet._addrs_to_generate = count
                 with mock.patch.object(
-                    wallets, "privkey_to_pubkey",
+                    bip32, "privkey_to_pubkey",
                     wraps=wallets.privkey_to_pubkey,
                 ) as derive_public:
                     self.assertFalse(wallet._verify_seed(root, salt=b""))

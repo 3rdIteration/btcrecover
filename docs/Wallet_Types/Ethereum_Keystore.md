@@ -34,8 +34,12 @@ Combine with the [typos engine](../Typos_Quick_Start_Guide.md) or a
 
 ## Notes ##
 
-* Keystores use either **scrypt** (memory-hard, slow — and GPU offers little
-  benefit) or **PBKDF2**; *btcrecover* reads which from the file.
+* Keystores use either **scrypt** (memory-hard, slow) or **PBKDF2**; *btcrecover*
+  reads which from the file.
+* Both KDFs are GPU-accelerable: **PBKDF2** via OpenCL (typically a 10-100x
+  speedup) and **scrypt** via the CUDA backend (same one used for BIP38). Which
+  one wins depends on your CPU vs GPU, so backend selection is benchmarked
+  automatically — see the [GPU Acceleration guide](../GPU_Acceleration.md).
 * Requires the `eth-keyfile` library (installed with the full *btcrecover*
   requirements).
 * imToken keystores use this same format — see the [imToken page](imToken.md).

@@ -35,6 +35,9 @@ termux-setup-storage
 
 ## Step 2 – Install prerequisites
 
+Termux only provides one version of Python, so use that. The usual "use Python 3.13"
+advice doesn't apply here, because Termux always uses the pure-Python backend.
+
 ```bash
 pkg update
 pkg install -y python git libsodium libffi clang

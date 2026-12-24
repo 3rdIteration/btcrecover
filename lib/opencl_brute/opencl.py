@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # (c) B. Kerler 2018-2021
 # MIT License
+import hashlib
 import os
 from hashlib import pbkdf2_hmac
 from binascii import unhexlify
@@ -711,6 +712,19 @@ def concat(ll):
     return [obj for lval in ll for obj in lval]
 
 
+def shorten_passwords(passwords, hash_name):
+    """Return equivalent passwords for PBKDF2 that fit in one block of the hash.
+
+    PBKDF2 uses the password as the key of HMAC, which replaces a longer key by its hash
+    (RFC 2104). Doing that here means that the kernels work with passwords of any length.
+    """
+    block_size = hashlib.new(hash_name).block_size
+    return [
+        p if len(p) <= block_size else hashlib.new(hash_name, p).digest()
+        for p in passwords
+    ]
+
+
 class opencl_algos:
     def __init__(
         self,
@@ -961,7 +975,8 @@ class opencl_algos:
                 dklen.to_bytes(4, "little"),
             )  # ! iters, dklen are always ints
 
-        result = concat(self.opencl_ctx.run(bufStructs, func, iter(passwordlist), salt))
+        passwords = shorten_passwords(passwordlist, bufStructs.hash_name)
+        result = concat(self.opencl_ctx.run(bufStructs, func, iter(passwords), salt))
         if dklen != self.max_out_bytes:
             # We may have made more space for a multiple of the digest size
             result = [hexRes[:dklen] for hexRes in result]
@@ -969,6 +984,7 @@ class opencl_algos:
 
     def cl_pbkdf2_init(self, rtype, saltlen, dklen):
         bufStructs = buffer_structs()
+        bufStructs.hash_name = rtype
         if rtype == "md5":
             self.max_out_bytes = bufStructs.specifyMD5(128, saltlen, dklen)
             # hmac is defined in with pbkdf2, as a kernel function
@@ -982,16 +998,32 @@ class opencl_algos:
                 self.max_out_bytes = bufStructs.specifySHA1(128, saltlen, dklen)
                 prg = self.opencl_ctx.compile(bufStructs, "sha1.cl", "pbkdf2.cl")
         elif rtype == "sha256":
-            if saltlen <= 64 and dklen <= 64:
+            # pbkdf2_sha256_32.cl has a fixed 32-byte salt buffer, so longer salts
+            # (e.g. a WarpWallet email address) need the generic kernel.
+            use_fast_kernel = saltlen <= 32 and dklen <= 64
+            if use_fast_kernel:
                 dklen = 64
             self.max_out_bytes = bufStructs.specifySHA2(256, 128, saltlen, dklen)
-            if saltlen <= 64 and dklen <= 64:
+            if use_fast_kernel:
                 prg = self.opencl_ctx.compile(bufStructs, "pbkdf2_sha256_32.cl", None)
             else:
                 prg = self.opencl_ctx.compile(bufStructs, "sha256.cl", "pbkdf2.cl")
         elif rtype == "sha512":
             self.max_out_bytes = bufStructs.specifySHA2(512, 256, saltlen, dklen)
-            prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
+            if dklen <= 64:
+                # State-precomputed HMAC kernel (the password/HMAC key is
+                # fixed for the whole life of a work item): two SHA-512
+                # compressions per PBKDF2 iteration instead of the generic
+                # kernel's four plus per-iteration key rehashing. Only
+                # valid for a single PBKDF2 output block; it exports both
+                # the pbkdf2 and pbkdf2_saltlist entry points.
+                prg = self.opencl_ctx.compile(
+                    bufStructs,
+                    "sha512.cl",
+                    "pbkdf2_sha512_saltlist_fast.cl",
+                )
+            else:
+                prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
         else:
             assert "Error on hash type, unknown !!!"
         return [prg, bufStructs]
@@ -1019,6 +1051,7 @@ class opencl_algos:
                 (dklen).to_bytes(4, "little"),
             )  # ! iters, dklen are always ints
 
+        password, = shorten_passwords([password], bufStructs.hash_name)
         result = concat(
             self.opencl_ctx.run_saltlist(bufStructs, func, iter(saltlist), password)
         )
@@ -1027,8 +1060,11 @@ class opencl_algos:
             result = [hexRes[:dklen] for hexRes in result]
         return result
 
-    def cl_pbkdf2_saltlist_init(self, type, pwdlen, dklen):
+    def cl_pbkdf2_saltlist_init(self, type, pwdlen, dklen, fast=False):
         bufStructs = buffer_structs()
+        bufStructs.hash_name = type
+        # A longer password gets shortened to at most one block
+        pwdlen = min(pwdlen, hashlib.new(type).block_size)
         if type == "md5":
             self.max_out_bytes = bufStructs.specifyMD5(
                 max_in_bytes=128,
@@ -1064,10 +1100,69 @@ class opencl_algos:
                 dklen=dklen,
                 max_password_bytes=pwdlen,
             )
-            prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
+            if fast and dklen <= 64:
+                # State-precomputed HMAC kernel (the password/HMAC key is
+                # fixed across the whole saltlist): two SHA-512 compressions
+                # per PBKDF2 iteration instead of the generic kernel's four
+                # plus per-iteration key rehashing. Only valid for a single
+                # PBKDF2 output block, and it exports the entry point
+                # pbkdf2_saltlist (not pbkdf2), so it must only be used with
+                # the cl_pbkdf2_saltlist wrapper; callers that pair this
+                # init with cl_pbkdf2 must leave fast=False.
+                prg = self.opencl_ctx.compile(
+                    bufStructs,
+                    "sha512.cl",
+                    "pbkdf2_sha512_saltlist_fast.cl",
+                )
+            else:
+                prg = self.opencl_ctx.compile(bufStructs, "sha512.cl", "pbkdf2.cl")
         else:
             assert "Error on hash type, unknown !!!"
         return [prg, bufStructs]
+
+    # ===========================================================================================
+    #
+    # SLIP-39 passphrase recovery (see slip39.cl). One work item per candidate
+    # passphrase; the (passphrase-independent) encrypted master secret is
+    # passed through the fixed salt buffer as customization||EMS. The kernel
+    # returns the master secret that each candidate decrypts to.
+
+    def cl_slip39_init(self, pwdlen, saltlen, secretlen):
+        bufStructs = buffer_structs()
+        self.max_out_bytes = bufStructs.specifySHA2(
+            hashDigestSize_bits=256,
+            max_in_bytes=pwdlen,
+            max_salt_bytes=saltlen,
+            dklen=secretlen,
+            max_password_bytes=32,
+        )
+        prg = self.opencl_ctx.compile(bufStructs, "sha256.cl", "slip39.cl")
+        return [prg, bufStructs]
+
+    def cl_slip39(self, ctx, passwords, salt, iters, half_len):
+        """Returns the master secret that each password decrypts to."""
+        prg = ctx[0]
+        bufStructs = ctx[1]
+
+        slip39_kernel = getattr(prg, "_slip39_kernel", None)
+        if slip39_kernel is None:
+            slip39_kernel = cl.Kernel(prg, "slip39_decrypt")
+            setattr(prg, "_slip39_kernel", slip39_kernel)
+
+        def func(s, pwdim, pass_g, salt_g, result_g):
+            slip39_kernel(
+                s.queue,
+                pwdim,
+                None,
+                pass_g,
+                salt_g,
+                result_g,
+                (iters).to_bytes(4, "little"),
+                (half_len).to_bytes(4, "little"),
+            )  # ! iters, half_len are always ints
+
+        results = concat(self.opencl_ctx.run(bufStructs, func, iter(passwords), salt))
+        return [result[:2 * half_len] for result in results]
 
     # ===========================================================================================
 

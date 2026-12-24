@@ -714,7 +714,7 @@ def get_password_benchmarks():
         "label": "SLIP39 Passphrase",
         "category": "password",
         "supports_gpu": False,
-        "supports_opencl": False,  # SLIP39 uses Shamir + custom KDF, not PBKDF2
+        "supports_opencl": True,  # slip39.cl runs the Feistel KDF on the GPU
         "cmd_builder": lambda: _build_slip39_passphrase_cmd(),
     })
 
@@ -776,9 +776,9 @@ def _build_slip39_passphrase_cmd():
         "--performance",
         "--slip39",
         "--slip39-shares",
-        "hearing echo academic acid deny bracelet playoff exact fancy various evidence standard adjust muscle parcel sled crucial amazing mansion losing",
-        "hearing echo academic agency deliver join grant laden index depart deadline starting duration loud crystal bulge gasoline injury tofu together",
-        "--addrs", "bc1q76szkxz4cta5p5s66muskvads0nhwe5m5w07pq",
+        "class hush academic acid aide pitch debut usher ticket elephant robin execute genius axle stilt join capacity juice amazing magazine ting shame width pipeline herd",
+        "class hush academic agency already express costume pecan tendency ocean kernel username armed breathe level staff saver kitchen sympathy raisin slice fluff wolf document sweater",
+        "--addrs", "bc1q2p593snsx59qlndenfkst5tvql08tsgl8e4qpg",
         "--addr-limit", "2",
         "--no-eta",
         "--no-dupchecks",
@@ -851,6 +851,17 @@ def get_seed_benchmarks():
             mnemonic_length=12,
             bip32_path="m/0'",
             address="17GR7xWtWrfYm6y3xoZy8cXioVqBbSYcpU",
+        ),
+    })
+
+    # Cardano seed recovery (BIP32-Ed25519: Icarus/Ledger/Trezor)
+    benchmarks.append({
+        "label": "Cardano Seed",
+        "category": "seed",
+        "cmd_builder": lambda: _build_seed_cmd(
+            wallet_type="cardano",
+            mnemonic_length=15,
+            address="addr1q9pv008mvhh22rney454j4z07nyyj9ygal57juv9xct4kayyk6y9htlyut67pks8j3s0jjs3f5z40rd9afd35ehwny4s4va2du",
         ),
     })
 
