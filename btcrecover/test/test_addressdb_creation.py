@@ -125,6 +125,32 @@ class TestCreateFromBlocks(CreationTestCase):
                 self.assertEqual(wallet.return_verified_password_or_false((wrong, correct)), (correct, 2))
                 wallet.hash160s.close()
 
+    def test_litecoin_mweb(self):
+        # Since Litecoin activated MWEB (MimbleWimble), the last transaction in each block is one which has a flag
+        # of 8 instead of 1. It has no witnesses, and is followed by MWEB data which isn't part of any transaction.
+        addresses = self.random_addresses(3)
+        inputs = b"\7" + (b"\0" * 36 + b"\0" + b"\xff" * 4) * 7
+        outputs = b"\2" + struct.pack("<q", 1) + b"\x22\x59\x20" + bytes(32)  # the balance held by MWEB
+        outputs += struct.pack("<q", 1) + b"\x19" + p2pkh(addresses[1])         # somebody withdrawing from MWEB
+        mweb_transaction = b"\2\0\0\0" + b"\0\x08" + inputs + outputs + b"\0" + b"\0" * 4
+        for mweb_data in (b"\1" + bytes(range(100)), b"\1\xfd", b"\1\1\xfe\1"):
+            with self.subTest(mweb_data=mweb_data):
+                block = create_block("2023-01-04", [p2pkh(addresses[0])])[8:]
+                block = block[:80] + b"\3" + block[81:] + mweb_transaction + mweb_data
+                block = b"\xfb\xc0\xb6\xdb" + struct.pack("<I", len(block)) + block
+                next_block = create_block("2023-01-04", [p2pkh(addresses[2])])
+                self.write_blocks(0, [block, next_block])
+                address_set = self.create()
+                self.check(address_set, addresses)
+                address_set.close()
+
+    def test_damaged_block(self):
+        block = create_block("2020-01-01", [p2pkh(b"1" * 20)])
+        self.write_blocks(0, [block[:8 + 81] + b"\2\0\0\0\xfd\xff\xff" + block[8 + 88:]])
+        with self.assertRaisesRegex(ValueError, "blk00000.dat.*damaged"):
+            self.create()
+        self.assertFalse(os.path.exists(self.filename))
+
     def test_xor(self):
         addresses = self.random_addresses(6)
         blocks = [create_block("2020-01-01", [p2pkh(address)]) for address in addresses]

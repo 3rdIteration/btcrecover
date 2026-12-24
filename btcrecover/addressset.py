@@ -411,6 +411,12 @@ _P2WPKH_PREFIX = b"\x00\x14"
 _P2TR_PREFIX = b"\x51\x20"
 _P2PK_SUFFIX = b"\xac"
 
+# Flags of transactions in the extended format
+_TX_FLAG_WITNESS = 1
+# Since May 2022, the last transaction in each Litecoin block has this flag instead. It moves coins in and out of MWEB
+# (MimbleWimble Extension Blocks), so its outputs can include normal addresses, but it doesn't have any witnesses.
+_TX_FLAG_MWEB = 8
+
 MAX_BLOCKS_LEN_WITHOUT_NUMPY = 10 * 1000**3
 
 def _hash160(data):
@@ -501,6 +507,52 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
         print("Finished: ", addresslistfile)
 
     
+
+def _add_from_block(address_set, block, outputToText):
+    """Add the addresses which are paid to in one block to address_set"""
+    tx_count, offset = varint(block, 80)                        # skips 80 bytes of header
+
+    for tx_num in range(tx_count):
+        #txDataPlus = block[offset:offset + 100]
+        offset += 4                                                 # skips 4-byte tx version
+        flags = 0
+        if block[offset] == 0:                                      # bip-144 marker
+            flags = block[offset + 1]
+            offset += 2                                             # skips 1-byte marker & 1-byte flag
+        txin_count, offset = varint(block, offset)
+        for txin_num in range(txin_count):
+            sigscript_len, offset = varint(block, offset + 36)      # skips 32-byte tx id & 4-byte tx index
+            offset += sigscript_len + 4                             # skips sequence number & sigscript
+        txout_count, offset = varint(block, offset)
+        for txout_num in range(txout_count):
+            pkscript_len, offset = varint(block, offset + 8)        # skips 8-byte satoshi count
+
+            # If this is a P2PKH script (OP_DUP OP_HASH160 PUSH(20) <20 address bytes> OP_EQUALVERIFY OP_CHECKSIG)
+            if pkscript_len == 25 and block[offset:offset+3] == _P2PKH_PREFIX and block[offset+23:offset+25] == _P2PKH_SUFFIX:
+                address_set.add(block[offset+3:offset+23],outputToText,'P2PKH')
+            elif pkscript_len == 23 and block[offset:offset+2] == _P2SH_PREFIX: #Check for Segwit Address
+                address_set.add(block[offset+2:offset+22],outputToText,'P2SH')
+            elif pkscript_len == 22 and block[offset:offset+2] == _P2WPKH_PREFIX: #Check for Native Segwit Address
+                address_set.add(block[offset+2:offset+22],outputToText,'Bech32')
+            elif pkscript_len == 34 and block[offset:offset+2] == _P2TR_PREFIX: #Check for Taproot Address
+                address_set.add(block[offset + 2:offset + 34], outputToText, 'Bech32m')
+            elif pkscript_len == 67 or pkscript_len == 35: #Check for P2PK
+                pubkey = _pubkey_from_p2pk(block[offset:offset+pkscript_len])
+                if pubkey: # wallets display (and so are searched for by) the equivalent P2PKH address
+                    address_set.add(_hash160(pubkey),outputToText,'P2PKH')
+
+            offset += pkscript_len                                  # advances past the pubkey script
+        if flags & _TX_FLAG_WITNESS:
+            for txin_num in range(txin_count):
+                stackitem_count, offset = varint(block, offset)
+                for stackitem_num in range(stackitem_count):
+                    stackitem_len, offset = varint(block, offset)
+                    offset += stackitem_len                         # skips this stack item
+        if flags & _TX_FLAG_MWEB:
+            offset += 1                                             # skips an empty MWEB transaction
+
+        offset += 4                                                 # skips the 4-byte locktime
+
 
 def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
                      addressDB_yolo, outputToText, progress_bar):
@@ -624,49 +676,12 @@ def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum
                     blockfile.seek(block_len - 80, os.SEEK_CUR)
                 else:
                     block += read_deobfuscated(block_len - 80)                  # read in the rest of the block
-                    tx_count, offset = varint(block, 80)                        # skips 80 bytes of header
-
-                    for tx_num in range(tx_count):
-                        #txDataPlus = block[offset:offset + 100]
-                        offset += 4                                                 # skips 4-byte tx version
-                        is_bip144 = block[offset] == 0                          # bip-144 marker
-                        if is_bip144:
-                            offset += 2                                             # skips 1-byte marker & 1-byte flag
-                        txin_count, offset = varint(block, offset)
-                        for txin_num in range(txin_count):
-                            sigscript_len, offset = varint(block, offset + 36)      # skips 32-byte tx id & 4-byte tx index
-                            offset += sigscript_len + 4                             # skips sequence number & sigscript
-                        txout_count, offset = varint(block, offset)
-                        for txout_num in range(txout_count):
-                            pkscript_len, offset = varint(block, offset + 8)        # skips 8-byte satoshi count
-
-                            # If this is a P2PKH script (OP_DUP OP_HASH160 PUSH(20) <20 address bytes> OP_EQUALVERIFY OP_CHECKSIG)
-                            if pkscript_len == 25 and block[offset:offset+3] == _P2PKH_PREFIX and block[offset+23:offset+25] == _P2PKH_SUFFIX:
-                                address_set.add(block[offset+3:offset+23],outputToText,'P2PKH')
-                            elif pkscript_len == 23 and block[offset:offset+2] == _P2SH_PREFIX: #Check for Segwit Address
-                                address_set.add(block[offset+2:offset+22],outputToText,'P2SH')
-                            elif pkscript_len == 22 and block[offset:offset+2] == _P2WPKH_PREFIX: #Check for Native Segwit Address
-                                address_set.add(block[offset+2:offset+22],outputToText,'Bech32')
-                            elif pkscript_len == 34 and block[offset:offset+2] == _P2TR_PREFIX: #Check for Taproot Address
-                                address_set.add(block[offset + 2:offset + 34], outputToText, 'Bech32m')
-                            elif pkscript_len == 67 or pkscript_len == 35: #Check for P2PK
-                                pubkey = _pubkey_from_p2pk(block[offset:offset+pkscript_len])
-                                if pubkey: # wallets display (and so are searched for by) the equivalent P2PKH address
-                                    address_set.add(_hash160(pubkey),outputToText,'P2PKH')
-
-                            offset += pkscript_len                                  # advances past the pubkey script
-                        if is_bip144:
-                            for txin_num in range(txin_count):
-                                try:
-                                    stackitem_count, offset = varint(block, offset)
-                                    for stackitem_num in range(stackitem_count):
-                                        stackitem_len, offset = varint(block, offset)
-                                        offset += stackitem_len                         # skips this stack item
-                                except IndexError:
-                                    # There was a odd transaction on the LTC network that seemed to break the parsing, TXID:49d38dd2978f1f402c62a6791893557da86cc939eabc6710bbf733333fe42667
-                                    print("Skipping Transaction with Unknown Script Type") # Occasionally BIP144 transactions will have issues being parsed by the code above.
-
-                        offset += 4                                                 # skips the 4-byte locktime
+                    try:
+                        _add_from_block(address_set, block, outputToText)
+                    except (IndexError, struct.error) as e:
+                        # Skipping what can't be parsed would create a database which is silently missing addresses
+                        raise ValueError("can't parse a block in '{}', either this blockchain isn't supported or the file is damaged"
+                                         .format(filename)) from e
 
                 header = read_header()
 
