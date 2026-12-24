@@ -1040,11 +1040,28 @@
   
 </li>
         
-          <li class="md-nav__item">
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#checkingvalidating-addressdbs" class="md-nav__link">
     <span class="md-ellipsis">
       
         Checking/Validating AddressDBs
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Checking/Validating AddressDBs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#checklist-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checklist File
       
     </span>
   </a>
@@ -2598,11 +2615,41 @@
 <h2 id="background">Background</h2>
 <p>When trying to recover BIP39/44 wallets, <em>seedrecover.py</em> and <em>btcrecover.py</em> tries different guesses based on the seed you entered, it needs a way to determine which seed guess is correct. Normally it uses each seed guess to create a master public key (an <em>mpk</em>) and compare it to the mpk you entered, or to create Bitcoin addresses and compare them to the addresses you entered. If you have neither your mpk nor any of your addresses, it's still possible to use <em>seedrecover.py</em> but it is more complicated and time consuming. <strong>The main time cost in this process is in downloading the blockchain and generating the AddressDB, the actual checking part of the process runs at about the same speed regardless of whether it is being tested against a single address or an addressDB with 600,000 addresses in it... So if you are even a bit unsure about the addresses your wallet used, an AddressDB is very worthwhile</strong></p>
 <p>This works by generating addresses, just as above, and then looking for each generated address in the entire blockchain. In order to do this, you must first create a database of addresses based on the blockchain.</p>
-<p>There are two ways that an AddressDB can be generated, either through directly parsing raw blockchain data, or through processing a file containing a list of addresses. (This list of addresses can include any address types that BTCRecover supports, including addresses from multiple coin types)</p>
+<p>If there isn't a <a href="#pre-made-addressdb-files">pre-made AddressDB</a> for your blockchain, or it's too old, then you can create one. Which way is best depends on the blockchain:</p>
+<table>
+<thead>
+<tr>
+<th>Blockchain</th>
+<th>Create it from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bitcoin, Bitcoin Cash, Litecoin, Vertcoin, Monacoin</td>
+<td><a href="#creating-an-addressdb-from-blockchain-data">The block files of a full node</a></td>
+</tr>
+<tr>
+<td>Ethereum</td>
+<td><a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">A snapshot of a node</a> (free, but a very large download), or <a href="#generating-address-lists-from-google-bigquery">an address list from Google BigQuery</a> (which includes accounts that only have tokens)</td>
+</tr>
+<tr>
+<td>BSC</td>
+<td><a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">A snapshot of a node</a></td>
+</tr>
+<tr>
+<td>Dogecoin</td>
+<td><a href="#generating-address-lists-from-google-bigquery">An address list from Google BigQuery</a> (only up to November 2024)</td>
+</tr>
+<tr>
+<td>Anything else that BTCRecover supports</td>
+<td><a href="#creating-an-addressdb-from-an-address-list">A list of addresses</a>, which can include addresses from multiple coins</td>
+</tr>
+</tbody>
+</table>
 <h2 id="pre-made-addressdb-files">Pre-Made AddressDB Files</h2>
 <p><strong>Note: AddressDB files created by very old (Python 2) versions of BTCRecover are not compatible with current versions. If you have an old AddressDB, regenerate it with a current version.</strong></p>
 <p>I have created and uploaded AddressDatabases for some supported chains and will update them periodically.</p>
-<p><strong><a href="https://cryptoguide.tips/btcrecover-addressdbs/">You can download them from my website here...</a></strong> (You can then use --addressdb to include the full path and filename to tell seedrecover.py or btcrecover.py where to look. Unzipping them first is optional, see <a href="#compressed-addressdbs">Compressed AddressDBs</a>)</p>
+<p><strong><a href="https://cryptoguide.tips/btcrecover-addressdbs/">You can download them from my website here...</a></strong> (You can then use --addressdb to include the full path and filename to tell seedrecover.py or btcrecover.py where to look. You should unzip them first, as this requires a lot less RAM for larger ones, see <a href="#compressed-addressdbs">Compressed AddressDBs</a>)</p>
 <h2 id="parameters-to-manage-addressdb-size">Parameters to Manage AddressDB Size</h2>
 <p>The size of an AddressDB is chosen automatically, based on how many addresses are in it. It's always a power of 2, and at most 75% full:</p>
 <table>
@@ -2642,7 +2689,7 @@
 <p><strong>Leaving room for updates</strong></p>
 <p>You don't normally need <code>--dblength</code>. Its only use is to leave more room for adding addresses later with <code>--update</code>, as an existing AddressDB can't grow. For example <code>--dblength 31</code> makes it at least 2^31 x 8 bytes = 16 GiB. If an AddressDB does run out of room then the update stops with an error, but the AddressDB remains usable, and it can be created again to get a larger one.</p>
 <p><strong>Limiting Date Range for AddressDB Creation</strong></p>
-<p>It is possible to create an address database that includes only addresses for transactions that happened between specific dates. This can be useful in that it requires less additional space for the AddressDB file and also uses significantly less ram. (Eg: You may select to only consider addresses that were used after you ordered your hardware wallet) This is done via the --blocks-startdate BLOCKS_STARTDATE and --blocks-enddate BLOCKS_ENDDATE arguments, with the date in the format of YYYY-MM-DD</p>
+<p>It is possible to create an address database that includes only addresses for transactions that happened between specific dates. This can be useful in that it requires less additional space for the AddressDB file. (Eg: You may select to only consider addresses that were used after you ordered your hardware wallet) This is done via the --blocks-startdate BLOCKS_STARTDATE and --blocks-enddate BLOCKS_ENDDATE arguments, with the date in the format of YYYY-MM-DD</p>
 <p>Blocks aren't stored in date order, so all of the block files are checked even if you use these. Skipping blocks which aren't in range is fast, particularly with an SSD.</p>
 <p><strong>Skipping X Number of Block Files in AddressDB Creation</strong></p>
 <p>It is also possible to tell the AddressDB creation script to start processing at a certain blockfile. This is helpful to speed up the processing of larger blockchains. (Eg: If you only wanted the addresses used in 2018 for Bitcoin) This is done via --first-block-file FIRST_BLOCK_FILE, with FIRST_BLOCK_FILE being the number of the block file. <strong>This feature won't warn you if you tell it to start counting blocks AFTER the start-date if used with --blocks-startdate</strong></p>
@@ -2702,12 +2749,13 @@
 <p><strong>Compact AddressDBs can't be updated with --update</strong>, nor can they be converted back, and versions of BTCRecover from before this feature can't load them. If you update your AddressDBs then keep the standard one, and convert it again after each update.</p>
 <h2 id="compressed-addressdbs">Compressed AddressDBs</h2>
 <p><code>--addressdb</code> can load .zip (containing a single .db file), .gz, .bz2 and .xz files directly. A compressed file can't be searched in place, so each time you run a recovery it is decompressed to a temporary compact AddressDB, which is deleted afterwards. This needs enough free space in your temporary folder, and takes a while for large files. If you need to use a different folder, set the <code>TMPDIR</code> environment variable.</p>
-<p>If you will use an AddressDB more than once, then converting it to a compact one is better. Addresses are effectively random data which doesn't compress, so nearly all that zipping an AddressDB does is remove the same empty space.</p>
+<p><strong>Extracting it yourself is better if you have enough disk space.</strong> A standard AddressDB that isn't compressed can use a <a href="#using-less-ram-with-a-filter">filter</a>, while a compressed one all has to be loaded into RAM. For the full Bitcoin blockchain that's about 5 GB of RAM instead of 12 GB, and you don't need to wait for it to be decompressed each time.</p>
 <h2 id="using-multiple-addressdbs">Using Multiple AddressDBs</h2>
 <p><code>--addressdb</code> accepts any number of files, in any mix of standard, compact and compressed. An address matches if it is in any of them.</p>
 <div class="highlight"><pre><span></span><code>python seedrecover.py --addressdb addresses-BTC-2009-2020.db addresses-BTC-2021-2026.db
 </code></pre></div>
-<p>This lets you split a blockchain into date ranges once (with <code>--blocks-startdate</code> and <code>--blocks-enddate</code>), and then load as many of them as will fit in RAM on each computer, instead of having a separate AddressDB for each size of computer. Every address checked has to be looked up in each file, so use a few large files rather than many small ones. An address used in several date ranges is stored in each of those files, so in total they are larger than a single AddressDB.</p>
+<p>This can be used to search several blockchains at once, or to add a small AddressDB of recent addresses to an older one (created with <code>--blocks-startdate</code>) without having to update it. Every address checked has to be looked up in each file, so use a few large files rather than many small ones.</p>
+<p>It isn't necessary to split a blockchain into several date ranges in order to use less RAM, as a single AddressDB with a <a href="#using-less-ram-with-a-filter">filter</a> needs less than its parts would.</p>
 <h2 id="creating-an-addressdb-from-blockchain-data">Creating an AddressDB from Blockchain Data</h2>
 <p>You can generate an addressDB by parsing raw blockchain data from:
 * Bitcoin
@@ -2715,14 +2763,16 @@
 * Litecoin
 * Vertcoin
 * Monacoin</p>
-<p>It may also work with other 'bitcoin like' blockchains via attempting to foce it via the --dbyolo flag. (Every byte of every block is checked, so if its format is different then this will fail with an error)</p>
-<p>I have tested it and confirmed that it <strong>doesn't</strong> work with
+<p><strong>These addresses are included:</strong> all of the normal types (Legacy, P2SH, Native SegWit and Taproot), as well as the public keys which many early Bitcoin transactions paid to directly (P2PK). These aren't: Native SegWit script addresses, such as multisig ones starting with bc1q that are 62 characters long, and Litecoin's MWEB addresses, as these are confidential.</p>
+<p>The parsers also recognise DigiByte and Groestlcoin, but this hasn't been tested with their real block files. It may also work with other 'bitcoin like' blockchains via attempting to foce it via the --dbyolo flag. (Every byte of every block is checked, so if its format is different then this will fail with an error)</p>
+<p>It <strong>doesn't</strong> work with the block files of
+* Dash
 * Dogecoin
 * Verge
 * Zcash and Zencash
 * Monero
-* Ethereum</p>
-<p>For these blockchains, you will need to obtain a list of addresses (through something like Google BigQuery) and generate the addressDB from this list.</p>
+* Ethereum and similar blockchains, use <a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">a snapshot</a> or an address list instead</p>
+<p>For the others, you will need to obtain a list of addresses (through something like Google BigQuery) and generate the addressDB from this list.</p>
 <p><strong>Altcoin Blockchains</strong></p>
 <p>This tool is tested to work with the blockchains specified above. By default, it will scan the default Bitcoin install directory and use that. If you have installed Bitcoin somewhere else, or you want to create an AddressDB from an alternative blockchain, you will need to manually specifiy its location with the --datadir argument.</p>
 <p>The question of which blockchain you want to use comes down to your personal situation. That said, if you have a BIP39 wallet that you know you used to store Litecoin or Vertcoin at some point, then you may prefer to start by downloading and using one of these chains rather than downloading the full BTC blockchain. Your BIP39/44 wallet will use the same seed for all currencies, so it doesn't matter which one you use to recover your seed. </p>
@@ -2755,6 +2805,50 @@
 <p>For the next step, you still need to choose an address generation limit. This should be the number of unused addresses you suspect you have at the beginning of your wallet before the first one you ever used. If you're sure you used the very first address in your wallet, you can use <code>1</code> here, but if you're not so sure, you should choose a higher estimate (although it may take longer for <em>seedrecover.py</em> to run).</p>
 </li>
 </ol>
+<p>These are some examples of real blockchains. The block files were on an HDD, and the AddressDB and temporary files on an SSD:</p>
+<table>
+<thead>
+<tr>
+<th>Blockchain</th>
+<th style="text-align: right;">Block Files</th>
+<th style="text-align: right;">Time</th>
+<th style="text-align: right;">Temporary Files</th>
+<th style="text-align: right;">Addresses</th>
+<th style="text-align: right;">AddressDB</th>
+<th style="text-align: right;">Filter (RAM needed to use it)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bitcoin (Sep 2026)</td>
+<td style="text-align: right;">766 GB</td>
+<td style="text-align: right;">65 min</td>
+<td style="text-align: right;">20 GB</td>
+<td style="text-align: right;">1,502 million</td>
+<td style="text-align: right;">17.2 GB</td>
+<td style="text-align: right;">4.8 GB</td>
+</tr>
+<tr>
+<td>Bitcoin Cash (May 2022)</td>
+<td style="text-align: right;">182 GB</td>
+<td style="text-align: right;">14 min</td>
+<td style="text-align: right;">4 GB</td>
+<td style="text-align: right;">330 million</td>
+<td style="text-align: right;">4.3 GB</td>
+<td style="text-align: right;">1.1 GB</td>
+</tr>
+<tr>
+<td>Litecoin (Oct 2023)</td>
+<td style="text-align: right;">125 GB</td>
+<td style="text-align: right;">10 min</td>
+<td style="text-align: right;">3 GB</td>
+<td style="text-align: right;">216 million</td>
+<td style="text-align: right;">4.3 GB</td>
+<td style="text-align: right;">0.7 GB</td>
+</tr>
+</tbody>
+</table>
+<p>Bitcoin Core v28 and later normally obfuscate their block files. These are supported, but take longer to read.</p>
 <p>Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as the size of its file while running. Larger ones need much less, see <a href="#using-less-ram-with-a-filter">Using Less RAM with a Filter</a>.</p>
 <h2 id="creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">Creating an AddressDB from an Ethereum or BSC Snapshot</h2>
 <p>For Ethereum, and blockchains whose nodes are based on Geth such as Binance Smart Chain (BSC), an AddressDB can be created from a snapshot of a node. This is a copy of a node's files that is provided for setting up new ones quickly, so you don't have to run a node yourself. It includes every account which has a balance of ETH (or BNB, etc), or that has ever sent a transaction.</p>
@@ -2777,7 +2871,8 @@
 </code></pre></div>
 </li>
 </ol>
-<p>This has to read the entire snapshot, so it takes several hours if it's on an HDD.</p>
+<p>This has to read the entire snapshot, so it takes several hours if it's on an HDD. It needs about 3 GB of RAM, and some temporary disk space, use <code>--temp-dir</code> to save this on a different drive.</p>
+<p>You can then check it using the lists for ETH and BSC in the <code>addressdb-checklists</code> folder, see <a href="#checkingvalidating-addressdbs">Checking/Validating AddressDBs</a>.</p>
 <p><strong>Accounts with only tokens aren't included,</strong> unless they have also had a balance of ETH or sent a transaction. If you have a list of these, for example <a href="#generating-address-lists-from-google-bigquery">from BigQuery</a>, you can add it by using <code>--update</code> with <code>--inputlistfile</code>.</p>
 <p>Snapshots contain a hash of each address instead of the address itself, so each address that's checked is hashed too. This is done automatically. These AddressDBs can't be loaded by versions of BTCRecover from before this feature.</p>
 <h2 id="creating-an-addressdb-from-an-address-list">Creating an AddressDB from an Address List</h2>
@@ -2788,10 +2883,10 @@
 <div class="highlight"><pre><span></span><code>python create-address-db.py --update --first-block-file 0 --blocks-enddate 2012-12-31 --dbfilename addresses-BTC.db
 </code></pre></div>
 <p>If it was created with --blocks-enddate then create it again instead, as some blocks from shortly before that date might also be missing.</p>
-<p>Adding a file with about ~10 million addresses will take about a minute... (Based on performance from BigQuery Eth data)</p>
+<p>Adding a file with 10 million addresses takes about 30 seconds. If a list can't be read completely, eg: because its download was interrupted, then the AddressDB isn't created.</p>
 <h3 id="generating-address-lists-from-google-bigquery">Generating Address Lists from Google BigQuery</h3>
 <p>Google hosts copies of several blockchains which can be searched using BigQuery. This is the easiest way to get a list of all Ethereum addresses. The <code>utilities/addrListsFromBigQuery.py</code> script does all of this from the console, apart from signing in to Google which uses your web browser. It supports ETH, BTC, BCH, LTC and DOGE.</p>
-<p>For BTC, BCH and LTC it's better to <a href="#creating-an-addressdb-from-blockchain-data">use block files</a> if you have them. That's free, and doesn't depend on Google keeping its data up to date.</p>
+<p>For BTC, BCH and LTC it's better to <a href="#creating-an-addressdb-from-blockchain-data">use block files</a> if you have them. That's free, and doesn't depend on Google keeping its data up to date. BSC isn't available from BigQuery, use <a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">a snapshot</a> instead.</p>
 <p><strong>How up to date is it?</strong></p>
 <p>Several of the datasets are no longer being updated, even though they are still available. A wallet that was first used after its dataset stopped can't be found using it. This was checked on 24 December 2026, use <code>--status</code> to check it again:</p>
 <table>
@@ -2901,18 +2996,18 @@
 <p>The results are temporarily saved in your project, in a dataset named <code>btcrecover_address_lists</code>. If the download is interrupted, run the same command again within a day to continue without paying for the query again.</p>
 <h3 id="generating-address-lists-from-blockchair-database-dumps">Generating Address Lists from Blockchair Database Dumps</h3>
 <p>Blockchair distribute a range of different database dumps, specifically lists of addresses and balance. They can be found here: <a href="https://blockchair.com/dumps#database">https://blockchair.com/dumps#database</a></p>
-<p>The .tsv.gz files can be directly used to create address databases without decompressing the file via the --inputlist argument.</p>
+<p>The .tsv.gz files can be directly used to create address databases without decompressing the file via the --inputlistfile argument.</p>
 <p><strong>Note: These lists of addresses only include addresses that currently have a balance, as opposed to the other methods here which will include all addresses which have ever had a balance. What this means is that if you use this data from blockchair, you may run in to issues with address-generation-limits. (Which are normally not a consideration when using address databases)</strong></p>
 <h3 id="generating-address-lists-using-ethereum-etl">Generating Address Lists using Ethereum-ETL</h3>
 <p>Confirmed working for: 
 * Binance Smart Chain with Geth Node installed as per: <a href="https://docs.bnbchain.org/docs/validator/fullnode">https://docs.bnbchain.org/docs/validator/fullnode</a></p>
-<p>For EVM type chains (eg: Binance Smart Chain), another option is to use the Ethereum-ETL tool. This allows you to query a full node (Running Geth or Parity, or a fork of these) and retrieve human readable CSV data representing transations.</p>
+<p>For EVM type chains (eg: Binance Smart Chain), another option is to use the Ethereum-ETL tool. <strong>For most people, <a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">using a snapshot</a> is a lot easier,</strong> and doesn't require running a node. The advantage of this method is that it also finds accounts which only have tokens. This allows you to query a full node (Running Geth or Parity, or a fork of these) and retrieve human readable CSV data representing transations.</p>
 <p>Once you have a Geth-Like node running, you can retrieve ETL data with a command like:</p>
 <p><code>ethereumetl export_blocks_and_transactions --start-block STARTBLOCKNUMBER --end-block ENDBLOCKNUMBER --provider-uri http://FULLNODEIP:8545 --blocks-output LOCAL_BLOCKS_CSV_FILE --transactions-output LOCAL_TRANSACTIONS_CSV_FILE</code></p>
 <p>Once you exported the transactions, you can then use the <code>addrListsFromETLTransactions.py</code> file in the <code>utilities</code> folder within this repository to produce files containing lists of addresses. These address lists can then be used to create an addressDB using the same process covered earlier.</p>
 <p>The key thing to understand with this approach is that you will need several TB worth of disk space to store/run and several TB worth of additional space for the full Ethereum ETL output. (So you probably want about 10TB of space...)</p>
-<h3 id="checkingvalidating-addressdbs">Checking/Validating AddressDBs</h3>
-<p>You can use the check-address-db.py file to test any addresslist file for whether it includes any given addresses.</p>
+<h2 id="checkingvalidating-addressdbs">Checking/Validating AddressDBs</h2>
+<p>This works with every type of AddressDB, and <code>--dbfilename</code> accepts several of them. You can use the check-address-db.py file to test any addresslist file for whether it includes any given addresses.</p>
 <p>For example, you could validate that the Dogecoin AddressDB (downloadable above) contains a few specific addresses with the command:</p>
 <div class="highlight"><pre><span></span><code>python check-address-db.py --dbfilename "E:\CryptoGuide\OneDrive\AddressDBs (Mega)\addresses-DOGE.db" --checkaddresses DMQ6uuLAtNoe5y6DCpxk2Hy83nYSPDwb5T DFgLZmxFnzv2wR4GAGS3GeHvoEeSkz9ubU DKTHYZwd81xT7qJF33YRi7ftDkvouGdxxN
 </code></pre></div>
@@ -2924,7 +3019,7 @@ DMQ6uuLAtNoe5y6DCpxk2Hy83nYSPDwb5T Found!
 DFgLZmxFnzv2wR4GAGS3GeHvoEeSkz9ubU Found!
 DKTHYZwd81xT7qJF33YRi7ftDkvouGdxxN Found!
 </code></pre></div>
-<p><strong>Checklist File</strong></p>
+<h3 id="checklist-file">Checklist File</h3>
 <p>The BTCRecover repository comes bundled with some basic lists of addresses that can be used to check that an addressDB contains addresses which were first seed over a specific time interval. These addresses were randomly selected off the blockchain and are spaced at approximately 6 month intervals. (So can be used to ensure that a given addressDB roughly covers the dates you need)</p>
 <p>For example, you could validate that the Dogecoin AddressDB (downloadable above) contains addresses through to Feb 2021 with the command.</p>
 <div class="highlight"><pre><span></span><code>python check-address-db.py --dbfilename addresses-DOGE.db --checkaddresslist ./addressdb-checklists/DOGE.txt
