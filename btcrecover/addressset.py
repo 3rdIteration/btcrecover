@@ -21,7 +21,6 @@
 __version__ =  "1.13.0-CryptoGuide"
 
 import binascii
-import hashlib
 import tempfile
 import zlib
 import struct, base64, io, mmap, ast, itertools, sys, gc, glob, os
@@ -32,21 +31,7 @@ from datetime import datetime
 
 import lib.bitcoinlib as bitcoinlib
 from lib.base58_tools import base58_tools
-from lib.embit.py_ripemd160 import ripemd160 as py_ripemd160
-
-def supportedChains(magic):
-    switcher={
-        b"\xf9\xbe\xb4\xd9":1,    #BTC Main Net Magic (Also shared by BCH, BSV, etc)
-        b"\xbf\x0c\x6b\xbd":0,    #Dash
-        b"\xfb\xc0\xb6\xdb":1,    #Litecoin, Monacoin, 
-        b"\xfa\xbf\xb5\xda":1,    #Vertcoin
-        b"\xf7\xa7\x7e\xff":0,    #Verge
-        b"\xc0\xc0\xc0\xc0":0,    #dogecoin
-        b"\xfa\xc3\xb6\xda":1,    #digibyte
-        b"\xf9\xbe\xb4\xd4":1     #groestlcoin
-        }
-    return switcher.get(magic,-1)
-
+from . import block_parser
 
 def write_text_address(address, addressType):
     """Append the text representation of an address to addresses.txt"""
@@ -380,20 +365,6 @@ class AddressSet(object):
             self.close(flush=False)
 
 
-# Decodes a Bitcoin-style variable precision integer and
-# returns a tuple containing its value and incremented offset
-def varint(data, offset):
-    b = data[offset]
-    if b <= 252:
-        return b, offset + 1
-    if b == 253:
-        return struct.unpack_from("<H", data, offset + 1)[0], offset + 3
-    if b == 254:
-        return struct.unpack_from("<I", data, offset + 1)[0], offset + 5
-    if b == 255:
-        return struct.unpack_from("<Q", data, offset + 1)[0], offset + 9
-    assert False
-
 #De-XOR the bytes based on their position with a repeating 8-byte key
 def xor_at(data: bytes, key: Optional[bytes], offset: int) -> bytes:
     if not key or not data:
@@ -403,35 +374,7 @@ def xor_at(data: bytes, key: Optional[bytes], offset: int) -> bytes:
     key_stream = (key[offset:] + key[:offset]) * (len(data) // len(key) + 1)
     return (int.from_bytes(data, "little") ^ int.from_bytes(key_stream[:len(data)], "little")).to_bytes(len(data), "little")
 
-# Cached script pattern constants for block parsing performance
-_P2PKH_PREFIX = b"\x76\xa9\x14"
-_P2PKH_SUFFIX = b"\x88\xac"
-_P2SH_PREFIX = b"\xa9\x14"
-_P2WPKH_PREFIX = b"\x00\x14"
-_P2TR_PREFIX = b"\x51\x20"
-_P2PK_SUFFIX = b"\xac"
-
-# Flags of transactions in the extended format
-_TX_FLAG_WITNESS = 1
-# Since May 2022, the last transaction in each Litecoin block has this flag instead. It moves coins in and out of MWEB
-# (MimbleWimble Extension Blocks), so its outputs can include normal addresses, but it doesn't have any witnesses.
-_TX_FLAG_MWEB = 8
-
 MAX_BLOCKS_LEN_WITHOUT_NUMPY = 10 * 1000**3
-
-def _hash160(data):
-    digest = hashlib.sha256(data).digest()
-    try:
-        return hashlib.new("ripemd160", digest).digest()
-    except ValueError:  # some versions of OpenSSL don't support it
-        return py_ripemd160(digest)
-
-def _pubkey_from_p2pk(script):
-    """Return the public key from a P2PK output script (common in 2009-2010), or None if it isn't one"""
-    if script[-1:] == _P2PK_SUFFIX and script[0] == len(script) - 2:
-        if len(script) == 67 and script[1] in (4, 6, 7) or len(script) == 35 and script[1] in (2, 3):
-            return script[1:-1]
-    return None
 
 def _add_from_lists(address_set, addresslistfile, forcegzip):
     """Add the addresses in a list file, or in all the files of a folder, to address_set"""
@@ -507,52 +450,6 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
         print("Finished: ", addresslistfile)
 
     
-
-def _add_from_block(address_set, block, outputToText):
-    """Add the addresses which are paid to in one block to address_set"""
-    tx_count, offset = varint(block, 80)                        # skips 80 bytes of header
-
-    for tx_num in range(tx_count):
-        #txDataPlus = block[offset:offset + 100]
-        offset += 4                                                 # skips 4-byte tx version
-        flags = 0
-        if block[offset] == 0:                                      # bip-144 marker
-            flags = block[offset + 1]
-            offset += 2                                             # skips 1-byte marker & 1-byte flag
-        txin_count, offset = varint(block, offset)
-        for txin_num in range(txin_count):
-            sigscript_len, offset = varint(block, offset + 36)      # skips 32-byte tx id & 4-byte tx index
-            offset += sigscript_len + 4                             # skips sequence number & sigscript
-        txout_count, offset = varint(block, offset)
-        for txout_num in range(txout_count):
-            pkscript_len, offset = varint(block, offset + 8)        # skips 8-byte satoshi count
-
-            # If this is a P2PKH script (OP_DUP OP_HASH160 PUSH(20) <20 address bytes> OP_EQUALVERIFY OP_CHECKSIG)
-            if pkscript_len == 25 and block[offset:offset+3] == _P2PKH_PREFIX and block[offset+23:offset+25] == _P2PKH_SUFFIX:
-                address_set.add(block[offset+3:offset+23],outputToText,'P2PKH')
-            elif pkscript_len == 23 and block[offset:offset+2] == _P2SH_PREFIX: #Check for Segwit Address
-                address_set.add(block[offset+2:offset+22],outputToText,'P2SH')
-            elif pkscript_len == 22 and block[offset:offset+2] == _P2WPKH_PREFIX: #Check for Native Segwit Address
-                address_set.add(block[offset+2:offset+22],outputToText,'Bech32')
-            elif pkscript_len == 34 and block[offset:offset+2] == _P2TR_PREFIX: #Check for Taproot Address
-                address_set.add(block[offset + 2:offset + 34], outputToText, 'Bech32m')
-            elif pkscript_len == 67 or pkscript_len == 35: #Check for P2PK
-                pubkey = _pubkey_from_p2pk(block[offset:offset+pkscript_len])
-                if pubkey: # wallets display (and so are searched for by) the equivalent P2PKH address
-                    address_set.add(_hash160(pubkey),outputToText,'P2PKH')
-
-            offset += pkscript_len                                  # advances past the pubkey script
-        if flags & _TX_FLAG_WITNESS:
-            for txin_num in range(txin_count):
-                stackitem_count, offset = varint(block, offset)
-                for stackitem_num in range(stackitem_count):
-                    stackitem_len, offset = varint(block, offset)
-                    offset += stackitem_len                         # skips this stack item
-        if flags & _TX_FLAG_MWEB:
-            offset += 1                                             # skips an empty MWEB transaction
-
-        offset += 4                                                 # skips the 4-byte locktime
-
 
 def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
                      addressDB_yolo, outputToText, progress_bar):
@@ -630,16 +527,13 @@ def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum
             chain_magic = header[:4]
             #print("Found Magic:", chain_magic.encode("hex"))
             while len(header) == 8 and header[4:] != b"\0\0\0\0":
-                if supportedChains(chain_magic) != 1: # Check magic to see if it is a chain we support
-                    if not addressDB_yolo: #Ignore checks on the blockchain type
-                        #Throw an error message and exit if we encounter unsupported magic value
-                        if supportedChains(chain_magic) == -1:
-                            print("Unrecognised Block Protocol (Unrecognised Magic), Found:", chain_magic, " You can force an AddressDB creation attempt by re-running this tool with the flag --dbyolo")
-
-                        if supportedChains(chain_magic) == 0:
-                            print("Incompatible Block Protocol, You can force an AddressDB creation attempt by re-running this tool with the flag --dbyolo, but it probably won't work")
-
-                        sys.exit(1)
+                parser = block_parser.PARSERS.get(chain_magic)
+                if not parser:
+                    if not addressDB_yolo:
+                        raise ValueError("the blockchain in '{}' isn't supported ({}). You can try anyway by using --dbyolo, "
+                                         "but it probably won't work".format(
+                                             filename, block_parser.INCOMPATIBLE.get(chain_magic, "unknown magic " + chain_magic.hex())))
+                    parser = block_parser.BlockParser()
 
                 block_len = struct.unpack_from("<I", header, 4)[0]
                 block = read_deobfuscated(80)  # read in the block's header
@@ -677,11 +571,12 @@ def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum
                 else:
                     block += read_deobfuscated(block_len - 80)                  # read in the rest of the block
                     try:
-                        _add_from_block(address_set, block, outputToText)
-                    except (IndexError, struct.error) as e:
+                        for address, address_type in parser.addresses(block):
+                            address_set.add(address, outputToText, address_type)
+                    except block_parser.BlockFormatError as e:
                         # Skipping what can't be parsed would create a database which is silently missing addresses
-                        raise ValueError("can't parse a block in '{}', either this blockchain isn't supported or the file is damaged"
-                                         .format(filename)) from e
+                        raise ValueError("can't parse a block in '{}', either this blockchain isn't supported or the file is "
+                                         "damaged: {}".format(filename, e)) from e
 
                 header = read_header()
 

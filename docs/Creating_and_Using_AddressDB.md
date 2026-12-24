@@ -109,7 +109,7 @@ You can generate an addressDB by parsing raw blockchain data from:
 * Vertcoin
 * Monacoin
 
-It may also work with other 'bitcoin like' blockchains via attempting to foce it via the --dbyolo flag. (You will know that it is successfully parsing the blockchain if you see the number of addresses found increasing as it processes)
+It may also work with other 'bitcoin like' blockchains via attempting to foce it via the --dbyolo flag. (Every byte of every block is checked, so if its format is different then this will fail with an error)
 
 I have tested it and confirmed that it **doesn't** work with
 * Dogecoin

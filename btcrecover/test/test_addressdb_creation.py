@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 from datetime import datetime
 
-from btcrecover import addressdb, addressdb_builder, btcrpass, btcrseed
+from btcrecover import addressdb, addressdb_builder, block_parser, btcrpass, btcrseed
 from btcrecover.addressset import AddressSet, AddressSetFullError, create_address_db, xor_at
 
 ADDRESSES = ("1BQLm936mZ3VktjuuoN27dEYcUFWSqXfYh", "1MvHUYctH9NqsrKh2srxP1RU4UPuA3huZ7",
@@ -144,6 +144,14 @@ class TestCreateFromBlocks(CreationTestCase):
                 self.check(address_set, addresses)
                 address_set.close()
 
+    def test_unsupported_blockchain(self):
+        block = create_block("2020-01-01", [p2pkh(b"1" * 20)])
+        for magic, expected in ((b"\xc0\xc0\xc0\xc0", "Dogecoin"), (b"abcd", "unknown magic 61626364")):
+            self.write_blocks(0, [magic + block[4:]])
+            with self.assertRaisesRegex(ValueError, expected):
+                self.create()
+        self.check(self.create(addressDB_yolo=True), [b"1" * 20])
+
     def test_damaged_block(self):
         block = create_block("2020-01-01", [p2pkh(b"1" * 20)])
         self.write_blocks(0, [block[:8 + 81] + b"\2\0\0\0\xfd\xff\xff" + block[8 + 88:]])
@@ -212,6 +220,38 @@ class TestCreateFromBlocks(CreationTestCase):
         self.assertEqual(len(address_set), 192)
         for address in old + new[:187]:
             self.assertIn(address, address_set)
+
+
+class TestBlockParsers(unittest.TestCase):
+
+    def parse(self, magic, block):
+        return [address for address, _ in block_parser.PARSERS[magic].addresses(block)]
+
+    def test_everything_accounted_for(self):
+        block = create_block("2020-01-01", [p2pkh(b"1" * 20)])[8:]
+        for magic in block_parser.PARSERS:
+            with self.subTest(magic=magic):
+                self.assertEqual(self.parse(magic, block), [b"1" * 20] * 2)
+                for damaged in (block + b"\0", block[:-1], block[:85] + b"\2" + block[86:], block[:100]):
+                    with self.assertRaises(block_parser.BlockFormatError):
+                        self.parse(magic, damaged)
+
+    def test_cash_tokens(self):
+        # Each combination of what can be in front of the script: a commitment (of an NFT), and an amount
+        category = b"\xef" + b"\xbb" * 32
+        script = p2pkh(b"1" * 20)
+        for name, prefix in (
+                ("amount", category + b"\x10\x01"),
+                ("large amount", category + b"\x10\xff" + b"\xff" * 7 + b"\x7f"),
+                ("NFT", category + b"\x20"),
+                ("minting NFT with an amount", category + b"\x32\xfd\xfd\0"),
+                ("NFT with a commitment", category + b"\x60\x01\xcc"),
+                ("everything", category + b"\x72\x28" + b"\xcc" * 40 + b"\xfe\0\0\1\0")):
+            with self.subTest(name=name):
+                block = create_block("2023-06-01", [prefix + script])[8:]
+                self.assertEqual(self.parse(b"\xf9\xbe\xb4\xd9", block), [b"1" * 20] * 2)
+        for invalid in (b"\xef", category, category + b"\x10", category + b"\x60\xfd"):
+            self.assertEqual(self.parse(b"\xf9\xbe\xb4\xd9", create_block("2023-06-01", [invalid])[8:]), [])
 
 
 class TestAddressSetBuilder(CreationTestCase):
