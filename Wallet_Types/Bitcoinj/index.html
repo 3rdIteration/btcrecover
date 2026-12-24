@@ -2492,7 +2492,9 @@ Hive for OS X, the wallet file from its application-support folder).</p>
 <h2 id="notes">Notes</h2>
 <ul>
 <li>bitcoinj wallets are protected with scrypt, so the search is relatively slow per
-  guess.</li>
+  guess. The scrypt KDF is GPU-accelerated via the CUDA backend on NVIDIA GPUs
+  (auto-selected, or force it with <code>--enable-cuda</code> — see
+  <a href="../../GPU_Acceleration/">GPU Acceleration</a>).</li>
 </ul>
 
 
