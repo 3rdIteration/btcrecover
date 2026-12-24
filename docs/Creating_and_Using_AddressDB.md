@@ -15,6 +15,8 @@ If there isn't a [pre-made AddressDB](#pre-made-addressdb-files) for your blockc
 | Dogecoin | [An address list from Google BigQuery](#generating-address-lists-from-google-bigquery) (only up to November 2024) |
 | Anything else that BTCRecover supports | [A list of addresses](#creating-an-addressdb-from-an-address-list), which can include addresses from multiple coins |
 
+If you use an AI agent such as Claude Code, it can do all of this for you by following the `build-addressdb` skill, see [AI-Assisted Recovery](AI_Assisted_Recovery.md#building-an-addressdb-with-an-ai-agent).
+
 ## Pre-Made AddressDB Files
 **Note: AddressDB files created by very old (Python 2) versions of BTCRecover are not compatible with current versions. If you have an old AddressDB, regenerate it with a current version.**
 
