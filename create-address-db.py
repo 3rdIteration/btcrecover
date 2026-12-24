@@ -28,7 +28,7 @@
 
 import compatibility_check
 
-from btcrecover import addressdb, addressdb_builder, addressset
+from btcrecover import addressdb, addressset
 import sys,argparse, atexit
 from os import path
 
@@ -53,6 +53,7 @@ if __name__ == "__main__":
     parser.add_argument("--blocks-enddate", default="3000-12-31", help="Ignore blocks later than the given date, format must be YYYY-MM-DD (Useful to keep DB size down)")
     parser.add_argument("--dbfilename",   nargs="?", default="addresses.db", help="the name of the database file (default: addresses.db)")
     parser.add_argument("--inputlistfile", help="The file that contains a list of addresses that will be used to create the addressDB file")
+    parser.add_argument("--snapshot", metavar="PATH", help="create the AddressDB from the snapshot of a node for Ethereum, or a blockchain based on it such as BSC. This is a .tar.lz4 or .tar.zst file, which doesn't need to be extracted, or an extracted folder")
     parser.add_argument("--multifileinputlist", action="store_true", help="Whether to try and load multiple sequential input list files (incrementing the last 4 letters of file name from 0 to 9998)")
     parser.add_argument("--forcegzip", action="store_true", help="Treat input list files as gzip'd files regardless of their extension")
     parser.add_argument("--compact", action="store_true", help="save the new database in the compact format, which needs less RAM and disk space to use, but can't be updated later")
@@ -74,6 +75,9 @@ if __name__ == "__main__":
         parser.error("compact databases can't be updated; instead --update a standard database, and then --convert it")
     if args.make_filter and (args.update or args.compact or args.convert):
         parser.error("--make-filter can't be combined with --update, --compact or --convert")
+
+    if args.snapshot and (args.inputlistfile or args.update or args.make_filter or args.convert):
+        parser.error("--snapshot can only be used to create a new AddressDB")
 
     if not args.no_pause:
         atexit.register(lambda: input("\nPress Enter to exit ..."))
@@ -117,10 +121,10 @@ if __name__ == "__main__":
     blockdir = path.join(blockdir, "blocks")
 
     try:
-        addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact, temp_dir = args.temp_dir)
+        addressset.create_address_db(args.dbfilename, blockdir, args.dblength, args.blocks_startdate, args.blocks_enddate, args.first_block_file, args.dbyolo, args.addrs_to_text, args.update, progress_bar=not args.no_progress, addresslistfile = args.inputlistfile, multiFile = args.multifileinputlist, forcegzip = args.forcegzip, compact = args.compact, temp_dir = args.temp_dir, snapshot = args.snapshot)
     except addressset.AddressSetFullError as e:
         sys.exit("\nNot all addresses were added: {}. Create it again without --update to get a larger one.".format(e))
-    except addressdb_builder.NumPyRequiredError as e:
+    except ImportError as e:
         sys.exit("\n{}".format(e))
     except (ValueError, OSError) as e:
         sys.exit("\nAddress database creation failed: {}".format(e))

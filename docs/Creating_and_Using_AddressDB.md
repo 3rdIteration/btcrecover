@@ -159,6 +159,28 @@ You can find more examples of tests that use the small AddressDBs in the unit te
 
 Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as the size of its file while running. Larger ones need much less, see [Using Less RAM with a Filter](#using-less-ram-with-a-filter).
 
+## Creating an AddressDB from an Ethereum or BSC Snapshot
+
+For Ethereum, and blockchains whose nodes are based on Geth such as Binance Smart Chain (BSC), an AddressDB can be created from a snapshot of a node. This is a copy of a node's files that is provided for setting up new ones quickly, so you don't have to run a node yourself. It includes every account which has a balance of ETH (or BNB, etc), or that has ever sent a transaction.
+
+ 1. Download a snapshot which was created by Geth (or BSC's version of it), as those of other software such as Reth aren't supported. **Choose a pruned one if there is one,** because it's smaller and old blocks aren't used. These are some places which provide them:
+    * Ethereum: <https://ethpandaops.io/data/snapshots/>
+    * BSC: <https://github.com/bnb-chain/bsc-snapshots>. You only need the file with "base" in its name.
+
+ 2. Install the required modules:
+
+        pip3 install numpy lz4 zstandard cramjam
+
+ 3. Create the AddressDB. The snapshot doesn't need to be extracted.
+
+        python create-address-db.py --snapshot snapshot.tar.zst --dbfilename addresses-ETH.db
+
+This has to read the entire snapshot, so it takes several hours if it's on an HDD.
+
+**Accounts with only tokens aren't included,** unless they have also had a balance of ETH or sent a transaction. If you have a list of these, for example [from BigQuery](#generating-address-lists-from-google-bigquery), you can add it by using `--update` with `--inputlistfile`.
+
+Snapshots contain a hash of each address instead of the address itself, so each address that's checked is hashed too. This is done automatically. These AddressDBs can't be loaded by versions of BTCRecover from before this feature.
+
 ## Creating an AddressDB from an Address List
 
 An alternative way to create an addressDB is to use a list of addresses. (eg: A list of all Eth addresses from something like Google BigQuery)

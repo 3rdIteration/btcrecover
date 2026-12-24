@@ -22,6 +22,7 @@ __version__ =  "1.13.0-CryptoGuide"
 
 import binascii
 import tempfile
+import time
 import zlib
 import struct, base64, io, mmap, ast, itertools, sys, gc, glob, os
 from typing import Optional
@@ -31,6 +32,7 @@ from datetime import datetime
 
 import lib.bitcoinlib as bitcoinlib
 from lib.base58_tools import base58_tools
+from lib.eth_hash.auto import keccak
 from . import block_parser
 
 def write_text_address(address, addressType):
@@ -68,6 +70,7 @@ class AddressSet(object):
     from their raw hash160 format with support for serializing to/from files
     """
     VERSION    = 1
+    VERSION_KECCAK = 3  # the same, but addresses are hashed; versions which don't support this mustn't load it
     MAGIC      = b"seedrecover address database\r\n"  # file magic
     HEADER_LEN = 65536
     assert HEADER_LEN % mmap.ALLOCATIONGRANULARITY == 0
@@ -100,6 +103,7 @@ class AddressSet(object):
         self._dbfile         = None                               # file object, its .name is req'd for pickling
         self._mmap_access    = None                               # also required for pickling
         self.last_filenum    = None                               # will be serialized if set by the user
+        self.is_keccak       = False                              # whether addresses are hashed before being stored
         if self._bytes_per_addr + self._hash_bytes > 20:
             raise ValueError("not enough bytes for both hashing and storage; "
                              "reduce either the bytes_per_addr or table_len")
@@ -125,6 +129,8 @@ class AddressSet(object):
         return self._len
 
     def __contains__(self, address):
+        if self.is_keccak:
+            address = keccak(address)
         return self._find(address) is True
 
     def add(self, address, textAddresses = False, addressType = None, coin = 0):
@@ -139,6 +145,9 @@ class AddressSet(object):
         #Check Address Type and convert to bytes if in str format. (Keeps unit tests working as-is in python 3)
         if type(address) is str :
             address = address.encode()
+
+        if self.is_keccak:
+            address = keccak(address)
 
         pos = self._find(address) #Check to see if the address is already in the addressDB
         if pos is not True: #If the address isn't in the DB, add it
@@ -207,7 +216,7 @@ class AddressSet(object):
         # Construct a 64K header with the file magic, this object's attributes, plus the version
         header_dict = self.__dict__.copy()
         self._remove_nonheader_attribs(header_dict)
-        header_dict["version"] = self.VERSION
+        header_dict["version"] = self.VERSION_KECCAK if header_dict.pop("is_keccak") else self.VERSION
         header = repr(header_dict).encode() + b"\r\n"
         assert ast.literal_eval(header.decode()) == header_dict
         header = self.MAGIC + header
@@ -269,13 +278,14 @@ class AddressSet(object):
                 raise ValueError("compact address databases must be at the start of their file")
             dbfile.seek(0)
             return CompactAddressSet(dbfile, preload)
-        if config["version"] != cls.VERSION:
+        if config["version"] not in (cls.VERSION, cls.VERSION_KECCAK):
             raise ValueError("can't load address database version {} (only supports {})"
                              .format(config["version"], cls.VERSION))
         #
         # Create an AddressSet object and replace its attributes
         self = cls(1)  # (size is irrelevant since it's getting replaced)
         cls._remove_nonheader_attribs(self.__dict__)
+        config["is_keccak"] = config["version"] == cls.VERSION_KECCAK
         for attr in self.__dict__.keys():  # only load expected attributes from untrusted data
             self.__dict__[attr] = config[attr]
         self._mmap_access = mmap_access
@@ -451,6 +461,22 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
 
     
 
+def _add_from_snapshot(address_set, snapshot):
+    """Add the accounts in a snapshot of an Ethereum-like node to address_set"""
+    from . import ethereum_snapshot
+    print("Reading: ", snapshot)
+    last_report = time.monotonic()
+
+    def report_progress(filename):
+        nonlocal last_report
+        if time.monotonic() - last_report >= 60:
+            last_report = time.monotonic()
+            print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "  {:,} accounts (might include duplicates), at {}".format(
+                len(address_set), filename), flush=True)
+
+    ethereum_snapshot.add_accounts(address_set, snapshot, report_progress)
+
+
 def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
                      addressDB_yolo, outputToText, progress_bar):
     """Add the addresses which are paid to in raw block files to address_set"""
@@ -595,7 +621,7 @@ def _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum
         progress_bar.finish()
 
 
-def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = None, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False, temp_dir = None):
+def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="2019-01-01", endBlockDate="3000-12-31", startBlockFile = None, addressDB_yolo = False, outputToText = False, update = False, progress_bar = True, addresslistfile = None, multiFile = False, forcegzip = False, compact = False, temp_dir = None, snapshot = None):
     """Creates an AddressSet database and saves it to a file
 
     :param dbfilename: the file name where the database is saved (overwriting it)
@@ -612,6 +638,8 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
     :type compact: bool
     :param temp_dir: where to save temporary files (default: the same folder as the database)
     :type temp_dir: str
+    :param snapshot: an Ethereum-like node's snapshot to use instead of block files, see ethereum_snapshot.py
+    :type snapshot: str
     """
 
     if multiFile:
@@ -636,7 +664,7 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
         previous_last_filenum = 0
         first_filenum = startBlockFile or 0
 
-    if not addresslistfile:
+    if not addresslistfile and not snapshot:
         for filename in glob.iglob(path.join(blockdir, "blk*.dat")):
             if path.isfile(filename): break
         else:
@@ -647,7 +675,10 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
             raise ValueError("first block file '{}' doesn't exist in blocks directory '{}'".format(filename, blockdir))
 
     def add_addresses(address_set):
-        if addresslistfile:
+        if snapshot:
+            address_set.is_keccak = True
+            _add_from_snapshot(address_set, snapshot)
+        elif addresslistfile:
             _add_from_lists(address_set, addresslistfile, forcegzip)
         else:
             _add_from_blocks(address_set, blockdir, first_filenum, previous_last_filenum, startBlockDate, endBlockDate,
@@ -662,7 +693,7 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
             address_set.close()
     else:
         from . import addressdb, addressdb_builder
-        if addresslistfile and not addressdb_builder.import_numpy():
+        if (addresslistfile or snapshot) and not addressdb_builder.import_numpy():
             print("Warning: Cannot import NumPy, so no more than {:,} addresses can be added. It's required for larger "
                   "address databases, install it via 'pip3 install numpy'"
                   .format(addressdb_builder.MAX_RECORDS_WITHOUT_NUMPY), file=sys.stderr)

@@ -57,6 +57,8 @@ import sys
 import tempfile
 import zipfile
 
+from lib.eth_hash.auto import keccak
+
 COMPACT_VERSION = 2
 BLOCK_SLOTS = 512       # slots of the original hash table covered by one index block
 RANK_LEN = 8            # length in bytes of the count at the start of an index block
@@ -98,6 +100,7 @@ class CompactAddressSet(object):
             if self.filter_for and not is_filter:
                 raise ValueError("'{}' is only a filter, specify its full address database instead"
                                  .format(dbfile.name))
+            self._is_keccak = config.get("is_keccak", False)
             self._table_len = config["table_len"]
             self._bytes_per_addr = config["bytes_per_addr"]
             self._hash_bytes = config["hash_bytes"]
@@ -130,6 +133,8 @@ class CompactAddressSet(object):
     def __contains__(self, address):
         if type(address) is str:
             address = address.encode()
+        if self._is_keccak:
+            address = keccak(address)
         data = self._data
         bytes_per_addr = self._bytes_per_addr
 
@@ -264,7 +269,7 @@ def _read_header(stream):
         raise ValueError("unrecognized file format (invalid magic)")
     header = _read_exactly(stream, AddressSet.HEADER_LEN - len(magic))
     config = ast.literal_eval(header[:header.index(b"\0")].decode())  # safe for untrusted data
-    if config["version"] not in (AddressSet.VERSION, COMPACT_VERSION):
+    if config["version"] not in (AddressSet.VERSION, AddressSet.VERSION_KECCAK, COMPACT_VERSION):
         raise ValueError("can't load address database version {}".format(config["version"]))
     return config
 
@@ -360,6 +365,8 @@ def _write_compact(config, read_table, dbfile, bytes_per_addr=None, filter_for=N
         "len": address_count,
         "last_filenum": config["last_filenum"],
     }
+    if config["version"] == AddressSet.VERSION_KECCAK:
+        new_config["is_keccak"] = True
     if filter_for:
         new_config["filter_for"] = filter_for
     header = AddressSet.MAGIC + repr(new_config).encode() + b"\r\n"

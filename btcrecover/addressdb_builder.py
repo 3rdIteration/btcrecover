@@ -94,6 +94,7 @@ class AddressSetBuilder(object):
         self._runs_len = 0          # total count of addresses in the above
         self._buffer = bytearray() if self._np else set()
         self.last_filenum = None
+        self.is_keccak = False      # if True, what's added must already be the Keccak-256 hash of each address
 
     def __len__(self):
         """The count of addresses so far; duplicates may be counted more than once"""
@@ -216,6 +217,7 @@ class AddressSetBuilder(object):
             for address in self._buffer:
                 address_set.add(address)
             address_set.last_filenum = self.last_filenum
+            address_set.is_keccak = self.is_keccak
             with open(filename, "wb") as dbfile:
                 address_set.tofile(dbfile)
             return len(address_set)
@@ -231,6 +233,7 @@ class AddressSetBuilder(object):
         address_set = AddressSet(table_len, data=b"")
         address_set._len = address_count
         address_set.last_filenum = self.last_filenum
+        address_set.is_keccak = self.is_keccak
         with open(filename, "r+b") as dbfile:
             dbfile.write(address_set._header())
         return address_count
