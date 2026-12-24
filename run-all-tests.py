@@ -72,6 +72,7 @@ if __name__ == "__main__":
         test_cuda_buffer_reuse,
         test_generated_wallets,
         test_opencl_hashes,
+        test_password_count,
         test_passwords,
         test_slip39_opencl,
         test_worker_initialization,
@@ -249,9 +250,9 @@ if __name__ == "__main__":
     results = main(test_passwords, exit=False, buffer= not args.no_buffer).result
     accumulate_results(results)
 
-    print("\n** Testing crypto backends, OpenCL hashes, worker initialization and benchmarks **")
+    print("\n** Testing password counts, crypto backends, OpenCL hashes, worker initialization and benchmarks **")
     for test_module in (
-        test_bip38_backends, test_cuda_buffer_reuse, test_opencl_hashes,
+        test_password_count, test_bip38_backends, test_cuda_buffer_reuse, test_opencl_hashes,
         test_slip39_opencl, test_worker_initialization, test_benchmark,
         test_benchmark_docs,
     ):

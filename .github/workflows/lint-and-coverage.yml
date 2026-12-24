@@ -47,7 +47,7 @@ jobs:
         # Not a gate yet -- the number establishes a baseline to improve against.
         continue-on-error: true
         run: |
-          coverage run -m unittest btcrecover.test.test_passwords btcrecover.test.test_seeds
+          coverage run -m unittest btcrecover.test.test_passwords btcrecover.test.test_password_count btcrecover.test.test_seeds
           coverage report
           coverage xml
       - name: Upload coverage report
