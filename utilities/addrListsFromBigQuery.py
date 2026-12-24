@@ -322,8 +322,8 @@ def download(args, bigquery, client, storage_client, not_found_error):
     client.delete_table(table_id, not_found_ok=True)
 
     print("\nDone. To create an AddressDB from these, run:")
-    print('  python create-address-db.py --inputlistfile "{0}" --dbfilename addresses-{1}-{2:%Y%m%d}.db'
-          .format(folder, args.coin, latest))
+    db_filename = "addresses-{}-{:%Y%m%d}.db".format(args.coin, latest)
+    print('  python create-address-db.py --inputlistfile "{}" --dbfilename {}'.format(folder, db_filename))
     print("or to add them to an existing one, use its name with --dbfilename and also add --update")
     print("Next time, only download what's new by using: --since {:%Y-%m-%d}".format(latest))
 
