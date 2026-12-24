@@ -2761,28 +2761,28 @@
 <ol>
 <li>
 <p>Install the required modules:</p>
-<div class="highlight"><pre><span></span><code>pip3 install google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth
+<div class="highlight"><pre><span></span><code>pip3 install -r requirements.txt google-cloud-bigquery google-cloud-bigquery-storage pyarrow pydata-google-auth
 </code></pre></div>
 </li>
 <li>
-<p><a href="https://console.cloud.google.com/projectcreate">Create a Google Cloud project</a>, and note its ID.</p>
+<p><a href="https://console.cloud.google.com/projectcreate">Create a Google Cloud project</a>. If you already have several, add <code>--project</code> followed by a project's ID to each of the commands below. Leaving it out lists them.</p>
 </li>
 </ol>
 <p><strong>Usage</strong></p>
 <ol>
 <li>
 <p>Check how up to date the data for each blockchain is. If your wallet was first used after this date then its addresses won't be included. You will be asked to sign in to Google the first time.</p>
-<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py --status --project YOUR-PROJECT-ID
+<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py --status
 </code></pre></div>
 </li>
 <li>
 <p>See how much data the query will read, and its cost. This doesn't run the query.</p>
-<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH --dry-run --project YOUR-PROJECT-ID
+<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH --dry-run
 </code></pre></div>
 </li>
 <li>
 <p>Run the query and download the addresses. This displays the cost again, and asks before running it.</p>
-<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH --project YOUR-PROJECT-ID
+<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH
 </code></pre></div>
 </li>
 <li>
@@ -2791,7 +2791,7 @@
 </ol>
 <p><strong>Cost:</strong> Google charges for the amount of data that a query reads, but there is a free allowance each month. See <a href="https://cloud.google.com/bigquery/pricing">BigQuery pricing</a> for the current details. The script can't tell how much of your allowance has already been used. BigQuery will refuse to run the query if it would read significantly more than was displayed.</p>
 <p><strong>Updating an existing AddressDB:</strong> use <code>--since</code> with the date that the previous download finished at (which it displays), and then use <code>--update</code> with <code>create-address-db.py</code>. This reads much less data.</p>
-<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01 --project YOUR-PROJECT-ID
+<div class="highlight"><pre><span></span><code>python utilities/addrListsFromBigQuery.py ETH --since 2026-12-01
 </code></pre></div>
 <p><strong>Ethereum addresses:</strong> by default, this includes all addresses that sent or received a transaction or a token. It doesn't include addresses which have only ever received ETH from a contract, which includes withdrawals from some exchanges. To include these too add <code>--eth-tables full</code>, which reads much more data.</p>
 <p><strong>If signing in doesn't work,</strong> install the <a href="https://cloud.google.com/sdk/docs/install">Google Cloud CLI</a> and run <code>gcloud auth application-default login</code>. The script uses this automatically.</p>
