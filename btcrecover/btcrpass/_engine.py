@@ -38,7 +38,7 @@ OPENCL_UNIFIED_MEMORY_BUDGET_FRACTION = 0.5
 # Import modules included in standard libraries
 import sys, argparse, itertools, string, re, multiprocessing, signal, os, pickle, gc, \
        time, timeit, hashlib, collections, base64, struct, atexit, zlib, math, json, numbers, datetime, binascii, gzip, \
-       io, contextlib, typing
+       io, contextlib
 
 # Import modules bundled with BTCRecover
 import btcrecover.opencl_helpers
@@ -241,6 +241,8 @@ passwordlist_embedded_arguments = False
 _base58_bytes = frozenset(b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 
 searchfailedtext = "\nAll possible passwords (as specified in your tokenlist or passwordlist) have been checked and none are correct for this wallet. You could consider trying again with a different password list or expanded tokenlist..."
+
+incompletesearchtext = "\nThe search has finished, and none of the passwords which could be checked are correct for this wallet. But not all possible passwords (as specified in your tokenlist or passwordlist) have been checked:"
 
 def load_customTokenWildcard(customTokenWildcardFile):
     customTokenWildcards = ['']
@@ -1018,7 +1020,9 @@ except Exception: logical_cpu_cores = 1
 # are re-imported here so the long-standing btcrpass.* surface is unchanged.
 from . import cli
 from .cli import init_parser_common, parser_common, prog, register_simple_typo
-from . import password_count, wallet_dump
+from . import batch_check, password_count, wallet_dump
+from .batch_check import skip_invalid
+from .unchecked import UncheckedPasswords
 from .. import system_memory
 
 # A basic function which takes a list of arguments and strips the ones that will change the passwords that will be checked in some way
@@ -3997,6 +4001,11 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
     password_postfix_with_wildcards = password_with_wildcards[match.end():]  # might be other wildcards in here
 
     m_bref = match.group("bref")
+    if m_bref and not full_password_prefix:
+        # A backreference at the start of a password doesn't add anything, because there's nothing to copy
+        yield from expand_wildcards_generator(password_postfix_with_wildcards, full_password_prefix)
+        return
+
     if m_bref:  # a backreference wildcard, e.g. "%b" or "%;2b" or "%;map.txt;2b"
         m_bfile, m_bpos = match.group("bfile", "bpos")
         m_bpos = int(m_bpos) if m_bpos else 1
@@ -4412,7 +4421,10 @@ class WorkerInitializationError(RuntimeError):
 
 
 def return_verified_password_or_false(passwords):
-    """Verify a batch, or forward worker initialization errors to the parent."""
+    """Verify a batch, or forward worker initialization errors to the parent.
+
+    An error ends this, see check_batch() for what the search itself uses.
+    """
     if _worker_initialization_error is not None:
         raise WorkerInitializationError(_worker_initialization_error)
     try:
@@ -4423,23 +4435,26 @@ def return_verified_password_or_false(passwords):
         raise RuntimeError(f"Worker error: {type(e).__name__}: {e}") from None
 
 
-class BatchResult(typing.NamedTuple):
-    """What checking a batch of passwords has found out"""
-
-    found: typing.Any  # the correct password, or False
-    count: int         # how many passwords have been checked (up to the correct one)
-    dump_errors: tuple = ()  # explains why --dump-wallet or --dump-privkeys failed
-
-
 # What the user should know in addition to the result of the last search
 result_notices = []
 
+# The passwords which the last search couldn't check
+unchecked_passwords = UncheckedPasswords()
+
 
 def check_batch(passwords):
-    """Verify a batch, and return a BatchResult. Like return_verified_password_or_false(), it's
-    executed by the worker processes, or by the main process if there aren't any."""
-    found, count = return_verified_password_or_false(passwords)
-    return BatchResult(found, count, wallet_dump.take_errors())
+    """Check a batch and return a batch_check.BatchResult, or forward worker initialization errors to the parent.
+
+    It's executed by the worker processes, or by the main process if there aren't any.
+    """
+    if _worker_initialization_error is not None:
+        raise WorkerInitializationError(_worker_initialization_error)
+    try:
+        return batch_check.check(loaded_wallet, passwords)
+    except batch_check.CheckingError as e:
+        # The original exception might not be picklable, e.g. those of pyopencl
+        # contain _ErrorRecord objects, so it can't cross process boundaries.
+        raise batch_check.CheckingError(str(e)) from None
 
 # Init function for the password verifying worker processes:
 #   (re-)loads the wallet & mode (should only be necessary on Windows),
@@ -4480,6 +4495,7 @@ def init_worker(wallet, char_mode, worker_out_queue = None):
                 devices = pyopencl.get_platforms()[loaded_wallet.opencl_platform].get_devices()
                 openclDevice = worker_number % len(devices)
             #print("Creating Context for Device :", openclDevice)
+            loaded_wallet._opencl_device_number = openclDevice  # (in case that it has to be restarted)
             btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet, openclDevice = openclDevice)
 
     except Exception as errormessage:
@@ -4845,6 +4861,10 @@ def main():
     global _worker_initialization_error
     _worker_initialization_error = None
     result_notices.clear()
+    global unchecked_passwords
+    unchecked_passwords = UncheckedPasswords(
+        are_seeds=bool(args.btcrseed), use_file=not args.disable_save_possible_passwords,
+        saved_state=savestate.get("unchecked_passwords") if savestate else None)
 
     # Once installed, performs cleanup prior to a requested process shutdown on Windows
     # (this is defined inside main so it can access the passwords_tried local)
@@ -5245,13 +5265,6 @@ def main():
             SetConsoleCtrlHandler(windows_handler_routine, True)
     except Exception: pass
 
-    # Make est_passwords_per_5min evenly divisible by chunksize
-    # (so that passwords_tried % est_passwords_per_5min will eventually == 0)
-    if l_savestate:
-        assert isinstance(est_passwords_per_5min, numbers.Integral)
-        assert isinstance(chunksize,              numbers.Integral)
-        est_passwords_per_5min = (est_passwords_per_5min // chunksize or 1) * chunksize
-
     # An error while displaying the progress (e.g. because the terminal is gone) isn't a reason to end the search
     def display_progress(update):
         nonlocal progress
@@ -5271,16 +5284,47 @@ def main():
             progress.maxval = max(maxval - args.skip, passwords_tried)
         progress.update(passwords_tried)
 
+    # Keeps track of those passwords which couldn't be checked
+    def add_unchecked_passwords(first_number, items):
+        for item in items:
+            password = item.password
+            if not isinstance(password, str):  # it's the words of a seed, or their numbers
+                password = " ".join(word if isinstance(word, str) else loaded_wallet.id_to_word(word)
+                                    for word in password)
+            unchecked_passwords.add(first_number + item.position, password, item.reason, item.is_invalid)
+        if items and l_savestate:
+            l_savestate["unchecked_passwords"] = unchecked_passwords.state
+
     # Iterate through password_found_iterator looking for a successful guess
     password_found  = False
     passwords_tried = 0
+    # The last batches if none of their passwords could be checked, as tuples of (count, unchecked). These don't
+    # count as tried yet: if this goes on, the search ends, and they have to be tried again when it's continued.
+    failed_batches  = []
+    failed_count    = 0
+    next_autosave   = est_passwords_per_5min if l_savestate else None
     performance_start_time = None
     performance_duration = getattr(args, 'performance_duration', None)
     if args.performance and performance_duration:
         performance_start_time = time.monotonic()
     if progress: display_progress(progress.start)
     try:
-        for password_found, passwords_tried_last, dump_errors in password_found_iterator:
+        for password_found, passwords_tried_last, unchecked, dump_errors in password_found_iterator:
+            if password_found is False and passwords_tried_last and \
+                    sum(not item.is_invalid for item in unchecked) == passwords_tried_last:
+                failed_batches.append((passwords_tried_last, unchecked))
+                failed_count += passwords_tried_last
+                if failed_count >= (batch_check.MAX_FAILURES if passwords_tried else
+                                    batch_check.MAX_FAILURES_AT_START):
+                    raise batch_check.CheckingError(
+                        "The last {:,} passwords all couldn't be checked. The last error was {}"
+                        .format(failed_count, unchecked[-1].reason))
+                continue
+            for count, items in failed_batches:
+                add_unchecked_passwords(args.skip + passwords_tried + 1, items)
+                passwords_tried += count
+            failed_batches.clear()
+            failed_count = 0
             if password_found is not False:  # (it can be an empty string)
                 result_notices.extend(dump_errors)
                 if pool:
@@ -5297,6 +5341,7 @@ def main():
                     display_progress(update_progress)
                     safe_print()  # move down to the line below the progress bar
                 break
+            add_unchecked_passwords(args.skip + passwords_tried + 1, unchecked)
             passwords_tried += passwords_tried_last
             if progress:
                 if args.dynamic_passwords_count:
@@ -5304,8 +5349,9 @@ def main():
                     if passwords_counting_result.ready() and not passwords_counting_result.successful():
                         passwords_counting_result.get()
                 display_progress(update_progress)
-            if l_savestate and passwords_tried % est_passwords_per_5min == 0:
+            if l_savestate and passwords_tried >= next_autosave:
                 do_autosave(args.skip + passwords_tried)
+                next_autosave = passwords_tried + est_passwords_per_5min
             # Check if --performance-duration has elapsed
             if performance_start_time is not None:
                 if time.monotonic() - performance_start_time >= performance_duration:
@@ -5322,6 +5368,10 @@ def main():
                     return (False, "Performance test completed: {:,} passwords in {:.1f}s ({:.2f} passwords/s)".format(
                         passwords_tried, elapsed, rate))
         else:  # if the for loop exits normally (without breaking)
+            password_found = False
+            for count, items in failed_batches:
+                add_unchecked_passwords(args.skip + passwords_tried + 1, items)
+                passwords_tried += count
             if pool: pool.close()
             if progress:
                 if args.no_eta or calculated_count:
@@ -5356,6 +5406,12 @@ def main():
         safe_print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
         if sys.stdout.isatty() ^ sys.stderr.isatty():  # if they're different, print to both to be safe
             safe_print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice)
+        if isinstance(e, batch_check.CheckingError):
+            safe_print("\nError: the search can't continue.", e, file=sys.stderr)
+            result_notices.append("The search can't continue. " + str(e))
+            handled = True
+        if unchecked_passwords.get_notice():
+            safe_print("\nWarning:", unchecked_passwords.get_notice(), file=sys.stderr)
 
         # (if this happened just after the password was found, it's still the result)
         if password_found is False:
@@ -5373,8 +5429,12 @@ def main():
     if worker_out_queue is not None:
         worker_out_queue.close()
 
-    global searchfailedtext
-    return (password_found, searchfailedtext if password_found is False else None)
+    if password_found is not False:
+        return password_found, None
+    notice = unchecked_passwords.get_notice()
+    if notice:  # don't claim that everything has been checked
+        return False, incompletesearchtext + "\n" + notice
+    return False, searchfailedtext
 
 
 # The wallet classes live in the per-family modules re-exported by wallets.py;

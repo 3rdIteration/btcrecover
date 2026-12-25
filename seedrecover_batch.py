@@ -371,11 +371,11 @@ if __name__ == "__main__":
             _append_progress(
                 progress_filename,
                 seed_to_try,
-                "CHECKED",
+                "INCOMPLETE" if btcrseed.unchecked_count else "CHECKED",
                 include_timestamp=include_timestamp,
                 arguments=temp_argv[1:] if include_arguments else None,
             )
-            if skip_completed:
+            if skip_completed and not btcrseed.unchecked_count:
                 completed_seeds.add(seed_to_try)
             retval = 0  # "Seed not found" has already been printed to the console in btcrseed.main()
 

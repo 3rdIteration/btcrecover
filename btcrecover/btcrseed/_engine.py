@@ -433,6 +433,9 @@ def replace_wrong_word(mnemonic_ids, i):
 #               full word list, and significantly increases the search time
 #   min_typos - min number of mistakes to apply to each guess
 num_inserts = num_deletes = 0
+# Explains which seeds have been skipped by the last call to main(), and how many of these could be correct
+unchecked_notices = []
+unchecked_count = 0
 def run_btcrecover(typos, big_typos = 0, min_typos = 0, is_performance = False, extra_args = [], arg_overrides = None, tokenlist = None, passwordlist = None, listpass = None, min_tokens = None, max_tokens = None, mnemonic_length = None, seed_transform_wordswaps = None, seed_transform_trezor_common_mistakes = None, keep_tokens_order = False):
     if typos < 0:  # typos == 0 is silly, but causes no harm
         raise ValueError("typos must be >= 0")
@@ -442,6 +445,8 @@ def run_btcrecover(typos, big_typos = 0, min_typos = 0, is_performance = False, 
         raise ValueError("typos includes big_typos, therefore it must be >= big_typos")
     # min_typos < 0 is silly, but causes no harm
     # typos < min_typos is an error; it's checked in btcrpass.parse_arguments()
+
+    global unchecked_count
 
     # Local copies of globals whose changes should only be visible locally
     l_num_inserts = num_inserts
@@ -595,6 +600,12 @@ def run_btcrecover(typos, big_typos = 0, min_typos = 0, is_performance = False, 
         elif not_found_msg is None:
             return None  # An error occurred or Ctrl-C was pressed inside btcrpass.main()
 
+        unchecked_notice = btcrpass.unchecked_passwords.get_notice()
+        if unchecked_notice:
+            print("Warning:", unchecked_notice, file=sys.stderr)
+            unchecked_notices.append(unchecked_notice)
+            unchecked_count += btcrpass.unchecked_passwords.failed
+
     return False  # No error occurred; the mnemonic wasn't found
 
 
@@ -637,7 +648,9 @@ def build_search_phases(wallet, phase, phase_transform):
 
 
 def main(argv):
-    global loaded_wallet
+    global loaded_wallet, unchecked_count
+    unchecked_notices.clear()
+    unchecked_count = 0
     loaded_wallet = wallet_type = None
     create_from_params     = {}  # additional args to pass to wallet_type.create_from_params()
     config_mnemonic_params = {}  # additional args to pass to wallet.config_mnemonic()
@@ -1225,6 +1238,9 @@ def main(argv):
                 pass
             else:
                 print(" Seed not found" + ( ", sorry..." if phase_num==len(phases) else "" ))
+                if unchecked_count and phase_num == len(phases):
+                    print(" But {:,} seed(s) couldn't be checked because of errors, see the warnings above."
+                          .format(unchecked_count))
 
     return False, None  # No error occurred; the mnemonic wasn't found
 

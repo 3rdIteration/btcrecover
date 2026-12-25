@@ -49,6 +49,7 @@ class PasswordRecoveryResult:
     found: bool
     password: Optional[str] = None
     message: Optional[str] = None
+    unchecked: int = 0  # how many passwords couldn't be checked because of errors
 
     def to_dict(self) -> dict:
         return {"tool": "password", **asdict(self)}
@@ -63,6 +64,7 @@ class SeedRecoveryResult:
     mnemonic: Optional[str] = None
     path_coin: Optional[int] = None
     message: Optional[str] = None
+    unchecked: int = 0  # how many seeds couldn't be checked because of errors
 
     def to_dict(self) -> dict:
         return {"tool": "seed", **asdict(self)}
@@ -141,11 +143,14 @@ def recover_password(
         )
     if password_found is False:
         return PasswordRecoveryResult(
-            STATUS_NOT_FOUND, False, message=not_found_msg or None
+            STATUS_NOT_FOUND, False, message=not_found_msg or None,
+            unchecked=btcrpass.unchecked_passwords.failed,
         )
     # None -> interrupted (Ctrl-C) or a handled error inside main().
     return PasswordRecoveryResult(
-        STATUS_INTERRUPTED, False, message=not_found_msg or None
+        STATUS_INTERRUPTED, False,
+        message=not_found_msg or "\n".join(btcrpass.result_notices) or None,
+        unchecked=btcrpass.unchecked_passwords.failed,
     )
 
 
@@ -174,6 +179,15 @@ def recover_seed(argv: Sequence[str], quiet: bool = True) -> SeedRecoveryResult:
         )
     if mnemonic_sentence is None:
         # An error occurred or Ctrl-C was pressed inside btcrseed.main().
-        return SeedRecoveryResult(STATUS_INTERRUPTED, False)
+        from btcrecover import btcrpass
+        return SeedRecoveryResult(
+            STATUS_INTERRUPTED, False,
+            message="\n".join(btcrpass.result_notices) or None,
+            unchecked=btcrseed.unchecked_count + btcrpass.unchecked_passwords.failed,
+        )
     # Falsy-but-not-None -> the search completed without a match.
-    return SeedRecoveryResult(STATUS_NOT_FOUND, False)
+    return SeedRecoveryResult(
+        STATUS_NOT_FOUND, False,
+        message="\n".join(btcrseed.unchecked_notices) or None,
+        unchecked=btcrseed.unchecked_count,
+    )

@@ -34,9 +34,10 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from btcrecover import btcrpass, safe_output
-from btcrecover.btcrpass import _engine, wallet_dump
+from btcrecover.btcrpass import _engine, batch_check, password_count, wallet_dump
 from btcrecover.test import wallet_generators
 from btcrecover.test.test_cli_usage import REPO, can_load_protobuf
+from btcrecover.test.test_opencl_hashes import opencl_platforms
 from lib import progressbar
 
 UNUSUAL_PASSWORD = "пароль-密码"  # not in code page 1252
@@ -408,6 +409,273 @@ class TestAutosaveErrors(RobustnessTest):
         with open(name, "r+b") as autosave_file:
             self.assertEqual(self.saved_progress(autosave_file), 2)
 
+
+class FakeWallet:
+    """A wallet with the password "correct", which can't check those passwords with a "!" in them"""
+
+    correct = "correct"
+    opencl_algo = -1
+    batch_size = 5
+
+    def __init__(self):
+        self.calls = []  # (uses the GPU, number of passwords)
+
+    def passwords_per_seconds(self, seconds):
+        return self.batch_size * 100 * seconds  # a batch takes 0.01 seconds
+
+    def return_verified_password_or_false(self, passwords):
+        uses_gpu = not isinstance(self.opencl_algo, int)
+        self.calls.append((uses_gpu, len(passwords)))
+        for count, password in enumerate(passwords, 1):
+            self.verify(password, uses_gpu, len(passwords))
+            if password == self.correct:
+                return password, count
+        return False, len(passwords)
+
+    def verify(self, password, uses_gpu, batch_size):
+        if "!" in password:
+            raise ValueError("bad character in " + password)
+
+
+class FakeGpuWallet(FakeWallet):
+    """The GPU can check batches of up to 100 passwords, and none with a "#" in them"""
+
+    opencl_algo = object()
+    largest_batch = 100
+
+    def verify(self, password, uses_gpu, batch_size):
+        if uses_gpu and (batch_size > self.largest_batch or "#" in password):
+            raise RuntimeError("clEnqueueNDRangeKernel failed: OUT_OF_RESOURCES")
+        super().verify(password, uses_gpu, batch_size)
+
+
+class TestBadPasswords(RobustnessTest):
+    """If a password can't be checked, only this password is skipped, and the user gets to know about it"""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.folder)
+        batch_check._gpu_failed_batches = 0
+        batch_check._warned_about.clear()
+
+    def test_correct_password_in_the_same_batch(self):
+        (found, _), output = self.search([], ["a", "b!", "correct", "c"], FakeWallet())
+        self.assertEqual(found, "correct")
+
+    def test_skipped_passwords_are_reported(self):
+        passwords = ["p%d%s" % (i, "!" if i in (3, 17, 18) else "") for i in range(1, 31)]
+        # (because of this option, there usually isn't a file)
+        with mock.patch.object(btcrpass.UncheckedPasswords, "__init__", autospec=True,
+                               side_effect=lambda self, are_seeds, use_file, saved_state:
+                               real_init(self, are_seeds, True, saved_state)):
+            (found, message), output = self.search([], passwords, FakeWallet())
+        self.assertIs(found, False)
+        self.assertNotIn(btcrpass.searchfailedtext.strip(), message)
+        self.assertIn("3 password(s) couldn't be checked because of an error (e.g. ValueError: bad character in p3!)",
+                      message)
+        self.assertIn("password #17 can't be checked", output)
+        self.assertEqual(self.read("unchecked_passwords.txt"), "p3!\np17!\np18!\n")
+        self.assertIn(self.path("unchecked_passwords.txt"), message)
+
+        (found, message), output = self.search([], passwords[4:9], FakeWallet())
+        self.assertEqual(message, btcrpass.searchfailedtext)  # they have all been checked
+        os.remove("unchecked_passwords.txt")
+        self.search([], passwords, FakeWallet())
+        self.assertEqual(os.listdir(self.folder), [])  # with --disable-save-possible-passwords
+
+    def test_all_fail(self):
+        """If nothing works at all, it's pointless to continue for days"""
+        (found, message), output = self.search([], ["%d!" % i for i in range(5000)], FakeWallet())
+        self.assertIsNone(found)
+        self.assertIsNone(message)
+        self.assertRegex(output, "Interrupted after finishing password # 0")
+        self.assertIn("The last 1,000 passwords all couldn't be checked", output)
+        self.assertIn("The last error was ValueError: bad character", btcrpass.result_notices[0])
+
+        # If this starts later, all of those have to be tried again
+        with mock.patch.object(batch_check, "MAX_FAILURES", 2000):
+            (found, _), output = self.search(
+                [], ["%d%s" % (i, "!" if i >= 1000 else "") for i in range(5000)], FakeWallet())
+        self.assertIsNone(found)
+        self.assertRegex(output, "Interrupted after finishing password # 1000")
+
+        # But a few passwords are not enough to tell
+        (found, message), output = self.search([], ["1!", "2!"], FakeWallet())
+        self.assertIs(found, False)
+        self.assertIn("2 password(s) couldn't be checked", message)
+
+    def test_skipped_passwords_are_remembered_in_autosave(self):
+        autosave_file = AutosaveFile()
+        arguments = ["--autosave", "__funccall", "--tokenlist", "__funccall", "--threads", "1", "--skip-pre-start",
+                     "--no-progress", "--disable-save-possible-passwords", "--backend", "cpu", "--data-extract"]
+        extract = wallet_generators.metamask("correct", iterations=3, extract=True).arguments(self.folder)[1]
+
+        def start():
+            btcrpass.parse_arguments(
+                arguments, autosave=autosave_file, tokenlist=io.StringIO("one\ntwo!\nthree"), data_extract=extract,
+                disable_security_warning_param=True)
+            btcrpass.loaded_wallet = FakeWallet()
+        with self.captured():
+            start()
+            found, message = btcrpass.main()
+            self.assertRegex(message, r"password\(s\) couldn't be checked")
+            failed = btcrpass.unchecked_passwords.failed
+            self.assertGreater(failed, 0)
+            start()
+            btcrpass.savestate["skip"] = btcrpass.args.skip = 1  # as if it had been interrupted
+            found, message = btcrpass.main()
+        self.assertGreater(btcrpass.unchecked_passwords.failed, failed)
+
+    def test_low_memory(self):
+        """There might be more memory a few seconds later"""
+        class Wallet(FakeWallet):
+            errors = 3
+
+            def verify(self, password, uses_gpu, batch_size):
+                if password == "b" and self.errors:
+                    self.errors -= 1
+                    raise MemoryError
+
+        with mock.patch("time.sleep") as sleep:
+            result = batch_check.check(Wallet(), ["a", "b", "c"])
+        self.assertEqual(result, (False, 3, (), ()))
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_wallet_which_exits(self):
+        class Wallet(FakeWallet):
+            def verify(self, password, uses_gpu, batch_size):
+                sys.exit("this isn't supported")
+
+        with self.assertRaisesRegex(batch_check.CheckingError, "this isn't supported"):
+            batch_check.check(Wallet(), ["a"])
+
+    def test_gpu_with_too_little_memory(self):
+        wallet = FakeGpuWallet()
+        with self.captured() as output:
+            result = batch_check.check(wallet, ["p%d" % i for i in range(1000)] + ["correct"])
+        self.assertEqual(result, ("correct", 1001, (), ()))
+        self.assertTrue(all(uses_gpu for uses_gpu, _ in wallet.calls))
+        self.assertIn("OUT_OF_RESOURCES", output.getvalue())
+        self.assertFalse(isinstance(wallet.opencl_algo, int))
+
+    def test_password_which_the_gpu_cannot_check(self):
+        for bad in 0, 5000, 32767:
+            wallet = FakeGpuWallet()
+            wallet.largest_batch = 32768
+            passwords = ["p%d" % i for i in range(32768)]
+            passwords[bad] = "p#"
+            with self.captured():
+                result = batch_check.check(wallet, passwords)
+                self.assertEqual(result, (False, 32768, (), ()))
+                by_cpu = sum(count for uses_gpu, count in wallet.calls if not uses_gpu)
+                self.assertLessEqual(by_cpu, 16)
+                passwords[bad] = "p!"  # even the CPU can't do this one
+                result = batch_check.check(wallet, passwords)
+            self.assertEqual([item.position for item in result.unchecked], [bad])
+
+    def test_gpu_which_stops_working(self):
+        wallet = FakeGpuWallet()
+        wallet.largest_batch = 0
+        with self.captured() as output, \
+                mock.patch("btcrecover.opencl_helpers.init_opencl_contexts") as restart:
+            for batch in range(4):
+                result = batch_check.check(wallet, ["p%d" % i for i in range(1000)] + ["correct"])
+                self.assertEqual(result[:3], ("correct", 1001, ()))
+            self.assertEqual(restart.call_count, 0)  # (it stopped before the end of the batch)
+            for batch in range(4):
+                result = batch_check.check(wallet, ["p%d" % i for i in range(1000)])
+                self.assertEqual(result[:3], (False, 1000, ()))
+        self.assertEqual(restart.call_count, 2)
+        self.assertEqual(wallet.opencl_algo, -1)
+        self.assertIn("doesn't work any longer", output.getvalue())
+        self.assertEqual(wallet.calls[-1], (False, 1000))
+
+    def test_real_gpu(self):
+        """A line of a passwordlist which is too long for the OpenCL code"""
+        platforms = opencl_platforms()
+        if not platforms:
+            self.skipTest("requires OpenCL")
+        passwords = self.write("passwords.txt", "wrong\n" + "x" * 300 + "\ncorrect\n")
+        wallet = wallet_generators.multibit("correct").arguments(self.folder)
+        for platform, name in platforms:
+            with self.subTest(name):
+                process, = self.run_all(self.btcrecover(
+                    *wallet, "--passwordlist", passwords, "--enable-opencl", "--opencl-platform", str(platform),
+                    "--threads", "1", current_folder=REPO))
+                self.assertIn("Password found: 'correct'", process.stdout)
+
+    def test_unknown_words_in_electrum1_seeds(self):
+        seed = "straight subject wild ask clean possible age hurt squeeze cost stuck softly"
+        wrong = seed.replace("softly", "stuck")
+        unknown = seed.replace("softly", "blockchain")
+        arguments = ["--no-gui", "--no-pause", "--wallet-type", "electrum1", "--addr-limit", "1", "--mnemonic-length",
+                     "12", "--skip-pre-start", "--threads", "1", "--no-progress"]
+        good = self.write("good.txt", "\n".join((unknown, wrong, seed)))
+        bad = self.write("bad.txt", "\n".join((unknown, wrong, unknown.replace("wild", "clean"))))
+        address = "1FB1Zr39YefYVEQ8s3V9SWsaN8pxpLkboD"  # of another wallet
+        found, not_found, json_result = self.run_all(
+            self.program("seedrecover.py", *arguments, "--seedlist", good, "--addrs",
+                         "12zAz6pAB6LhzGSZFCc6g9uBSWzwESEsPT", "--addr-limit", "3", current_folder=REPO),
+            self.program("seedrecover.py", *arguments, "--seedlist", bad, "--addrs", address, current_folder=REPO),
+            self.program("seedrecover.py", *arguments, "--seedlist", bad, "--addrs", address, "--json",
+                         current_folder=REPO))
+        self.assertIn("Seed found: " + seed, found.stdout)
+        self.assertIn("the word 'blockchain' isn't in the word list", found.output)
+        self.assertIn("2 seed(s) were skipped because they are invalid: the word 'blockchain'", not_found.output)
+        self.assertRegex(json_result.stdout, r'"not_found".*2 seed\(s\) were skipped.*"unchecked": 0')
+
+    def test_api_and_batch_script(self):
+        """Seeds which couldn't be checked must not count as completed"""
+        self.write("sitecustomize.py", (
+            "import hmac, hashlib\n"
+            "from btcrecover.btcrseed import bip39\n"
+            "def broken(self, words): raise ValueError('broken')\n"
+            "bip39.WalletBIP39._derive_seed = broken\n"))
+        arguments = ["--no-gui", "--no-pause", "--wallet-type", "bip39", "--addrs", "1FB1Zr39YefYVEQ8s3V9SWsaN8pxpLkboD",
+                     "--addr-limit", "1", "--typos", "0", "--skip-pre-start", "--threads", "1"]
+        seeds = self.write("seeds.txt", wallet_generators.MNEMONIC + "\n")
+        environment = {"PYTHONPATH": os.pathsep.join((self.folder, REPO)), "current_folder": REPO}
+        batch, json_result = self.run_all(
+            self.program("seedrecover_batch.py", "--batch-file", seeds, *arguments, **environment),
+            self.program("seedrecover.py", "--json", "--mnemonic", wallet_generators.MNEMONIC, *arguments, **environment))
+        self.assertIn("INCOMPLETE\t" + wallet_generators.MNEMONIC, self.read("seeds.txt.progress"))
+        self.assertIn("1 seed(s) couldn't be checked", batch.output)
+        self.assertIn('"unchecked": 1', json_result.stdout)
+
+
+class TestWildcards(RobustnessTest):
+    def test_backreference_at_the_start(self):
+        """There's nothing which it could copy"""
+        map_file = self.write("map.txt", "a 1\n")
+        with self.captured():
+            btcrpass.parse_arguments(["--listpass", "--tokenlist", "__funccall"], tokenlist=io.StringIO("a"),
+                                     disable_security_warning_param=True)
+        for text, expected in (
+            ("%1,3b", [""]),
+            ("%0,2b", [""]),
+            ("%2bx", ["x"]),
+            ("%1,3;2bab", ["ab"]),
+            ("%0,2b%1,2[xy]", ["x", "y", "xx", "xy", "yx", "yy"]),
+            ("%0,2ba%0,2b", ["a", "aa", "aaa"]),  # only the first one has nothing to copy
+            ("%0,1[x]%0,2b", ["", "x", "xx", "xxx"]),
+            ("a%1,3;2b", ["a", "aa", "aaa"]),  # this has always been like that
+            ("%1,2;" + map_file + ";ba", ["a"]),
+        ):
+            with self.subTest(text):
+                _engine.load_backreference_maps_from_token(text)
+                passwords = list(btcrpass.expand_wildcards_generator(text))
+                self.assertEqual(passwords, expected)
+                if text != "%0,1[x]%0,2b" and map_file not in text:
+                    self.assertEqual(password_count.count_expansions(text), len(expected))
+        with self.captured():
+            btcrpass.parse_arguments(["--listpass", "--tokenlist", "__funccall"],
+                                     tokenlist=io.StringIO("%1,3b\n%0,2bword"), disable_security_warning_param=True)
+        generated = [password for batch in btcrpass.password_generator(100) for password in batch]
+        self.assertEqual(set(generated), {"", "word", "wordd", "worddd", "wordddd"})
+
+
+real_init = btcrpass.UncheckedPasswords.__init__
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,18 +18,23 @@ python btcrecover.py --json --wallet wallet.dat --passwordlist guesses.txt
 Example stdout (password tool):
 
 ```json
-{"tool": "password", "status": "found", "found": true, "password": "btcr-test-password", "message": null}
+{"tool": "password", "status": "found", "found": true, "password": "btcr-test-password", "message": null, "unchecked": 0}
 ```
 
 Example stdout (seed tool):
 
 ```json
-{"tool": "seed", "status": "found", "found": true, "mnemonic": "element entire ... connect baby", "path_coin": 0, "message": null}
+{"tool": "seed", "status": "found", "found": true, "mnemonic": "element entire ... connect baby", "path_coin": 0, "message": null, "unchecked": 0}
 ```
 
 `status` is one of `found`, `not_found`, `interrupted`, or `error`. The process
 exit code is `0` for `found`/`not_found` and `1` for `interrupted`/`error`,
 matching the normal CLI.
+
+`unchecked` is the number of passwords or seeds which couldn't be checked because
+of an error. If it isn't `0`, `not_found` **doesn't** mean that the correct one
+isn't in the list; `message` explains why, and where the unchecked ones are saved.
+With `found`, `message` contains a warning if e.g. `--dump-privkeys` failed.
 
 ## 2. Python library API
 
@@ -56,9 +61,9 @@ result.to_dict()
 ```
 
 `recover_password(argv, quiet=True)` returns a `PasswordRecoveryResult`
-(`status`, `found`, `password`, `message`); `recover_seed(argv, quiet=True)`
+(`status`, `found`, `password`, `message`, `unchecked`); `recover_seed(argv, quiet=True)`
 returns a `SeedRecoveryResult` (`status`, `found`, `mnemonic`, `path_coin`,
-`message`). With `quiet=True` (the default) the engines' human output is sent to
+`message`, `unchecked`). With `quiet=True` (the default) the engines' human output is sent to
 stderr so your program's stdout stays clean.
 
 ## 3. MCP server (for AI agents)

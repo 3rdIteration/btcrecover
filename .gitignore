@@ -14,6 +14,7 @@ seeds.txt
 btcrecover-tokens-auto.txt
 site/
 possible_passwords.log
+unchecked_passwords.txt
 passwordlist.txt
 batch_seeds.txt.progress
 batch_seeds.txt

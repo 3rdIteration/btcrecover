@@ -71,7 +71,7 @@ class TestSeedApi(unittest.TestCase):
         d = result.to_dict()
         self.assertEqual(d["tool"], "seed")
         self.assertEqual(
-            set(d), {"tool", "status", "found", "mnemonic", "path_coin", "message"}
+            set(d), {"tool", "status", "found", "mnemonic", "path_coin", "message", "unchecked"}
         )
 
 
@@ -111,7 +111,7 @@ class TestPasswordApi(unittest.TestCase):
         d = api.recover_password(args).to_dict()
         self.assertEqual(d["tool"], "password")
         self.assertEqual(
-            set(d), {"tool", "status", "found", "password", "message"}
+            set(d), {"tool", "status", "found", "password", "message", "unchecked"}
         )
 
 

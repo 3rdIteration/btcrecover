@@ -128,6 +128,13 @@ If you need to interrupt *btcrecover* in the middle of testing, you can do so wi
 If you didn't have the autosave feature enabled, you can still manually start testing where you left off. You need to start *btcrecover* with the *exact same* token file or passwordlist, typos-map file (if you were using one), and command-line options plus one extra option, `--skip 357449`, and it will start up right where it had left off.
 
 
+### Passwords Which Can't Be Checked ###
+
+If there is an error while a password is checked, *btcrecover* skips just this one password and continues. With a GPU, it first tries smaller batches, and then the CPU. The passwords which had to be skipped are displayed, and they are saved to the file `unchecked_passwords.txt` (unless `--disable-save-possible-passwords` is used), which you can use as a passwordlist to try them again. If the search ends without finding the password, the final message tells you whether all of the passwords have been checked.
+
+If none of the passwords can be checked, the search ends with an explanation, because then there is a different problem.
+
+
 ## Unicode Support ##
 
 If your password contains any non-[ASCII](https://en.wikipedia.org/wiki/ASCII#ASCII_printable_code_chart) (non-English) characters, you will need to add the `--utf8` command-line option to enable Unicode support.
