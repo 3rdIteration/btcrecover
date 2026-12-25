@@ -26,6 +26,8 @@ like Windows does it by default (code page 1252).
 import contextlib
 import io
 import os
+import pickle
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,7 +35,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
-from btcrecover import btcrpass, safe_output
+from btcrecover import btcrpass, btcrseed, safe_output, text_files
 from btcrecover.btcrpass import _engine, batch_check, password_count, wallet_dump
 from btcrecover.test import wallet_generators
 from btcrecover.test.test_cli_usage import REPO, can_load_protobuf
@@ -48,7 +50,8 @@ class RobustnessTest(unittest.TestCase):
     timeout = 120
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        # (a passwordlist stays open after a search in this process, so Windows can't delete it)
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
 
@@ -68,10 +71,12 @@ class RobustnessTest(unittest.TestCase):
         """Return a function which runs one of the programs, to be passed to run()"""
         env = dict(os.environ, BTCRECOVER_AUTO_BACKEND="0", PYTHONIOENCODING="cp1252", **environment)
         env.pop("PYTHONUTF8", None)
+        if "--restore" not in arguments:  # (this must be the only option)
+            arguments = ("--dsw", *arguments)
 
         def run():
             process = subprocess.run(
-                [sys.executable, os.path.join(REPO, script), "--dsw", *arguments],
+                [sys.executable, os.path.join(REPO, script), *arguments],
                 cwd=current_folder or self.folder, env=env, capture_output=True, stdin=subprocess.DEVNULL,
                 timeout=self.timeout, encoding="cp1252", errors="replace")
             process.output = process.stdout + process.stderr
@@ -632,13 +637,15 @@ class TestBadPasswords(RobustnessTest):
             "from btcrecover.btcrseed import bip39\n"
             "def broken(self, words): raise ValueError('broken')\n"
             "bip39.WalletBIP39._derive_seed = broken\n"))
-        arguments = ["--no-gui", "--no-pause", "--wallet-type", "bip39", "--addrs", "1FB1Zr39YefYVEQ8s3V9SWsaN8pxpLkboD",
-                     "--addr-limit", "1", "--typos", "0", "--skip-pre-start", "--threads", "1"]
+        arguments = ["--no-gui", "--no-pause", "--wallet-type", "bip39",
+                     "--addrs", "1FB1Zr39YefYVEQ8s3V9SWsaN8pxpLkboD", "--addr-limit", "1", "--typos", "0",
+                     "--skip-pre-start", "--threads", "1"]
         seeds = self.write("seeds.txt", wallet_generators.MNEMONIC + "\n")
         environment = {"PYTHONPATH": os.pathsep.join((self.folder, REPO)), "current_folder": REPO}
         batch, json_result = self.run_all(
             self.program("seedrecover_batch.py", "--batch-file", seeds, *arguments, **environment),
-            self.program("seedrecover.py", "--json", "--mnemonic", wallet_generators.MNEMONIC, *arguments, **environment))
+            self.program("seedrecover.py", "--json", "--mnemonic", wallet_generators.MNEMONIC, *arguments,
+                         **environment))
         self.assertIn("INCOMPLETE\t" + wallet_generators.MNEMONIC, self.read("seeds.txt.progress"))
         self.assertIn("1 seed(s) couldn't be checked", batch.output)
         self.assertIn('"unchecked": 1', json_result.stdout)
@@ -673,6 +680,264 @@ class TestWildcards(RobustnessTest):
                                      tokenlist=io.StringIO("%1,3b\n%0,2bword"), disable_security_warning_param=True)
         generated = [password for batch in btcrpass.password_generator(100) for password in batch]
         self.assertEqual(set(generated), {"", "word", "wordd", "worddd", "wordddd"})
+
+
+class TestTextFiles(RobustnessTest):
+    """Files which can't be read must be noticed, because otherwise their passwords wouldn't be tried"""
+
+    def setUp(self):
+        super().setUp()
+        self.wallet = wallet_generators.metamask("correct é", iterations=3).arguments(self.folder)
+
+    def parse(self, *arguments, **files):
+        with self.captured() as output:
+            btcrpass.parse_arguments([*self.wallet, "--disable-save-possible-passwords", *arguments],
+                                     disable_security_warning_param=True, **files)
+        return output.getvalue()
+
+    def assert_exits(self, message, *arguments):
+        with self.assertRaises(SystemExit) as raised:
+            self.parse(*arguments)
+        self.assertRegex(str(raised.exception), message)
+
+    def test_encodings(self):
+        """Windows PowerShell 5 creates UTF-16 files with ">", and Notepad can do this too"""
+        encodings = {"utf_8": "", "utf_8_sig": "", "utf_16": "", "utf_16_le": "\ufeff", "utf_16_be": "\ufeff",
+                     "utf_32": "", "utf_16_le_without_mark": "", "utf_16_be_without_mark": ""}
+        programs = []
+        for encoding, mark in encodings.items():
+            name = self.write(encoding + ".txt", mark + "wrong\ncorrect é\nanother\n",
+                              encoding.replace("_without_mark", ""))
+            for option in "--passwordlist", "--tokenlist":
+                if option == "--tokenlist":
+                    name = self.write(encoding + "_tokens.txt", mark + "+ wrong correct\n+ %s\n+ é^\n".replace(
+                        "é^", "é$"), encoding.replace("_without_mark", ""))
+                with self.subTest(encoding=encoding, option=option):
+                    self.parse(option, name, "--threads", "1", "--skip-pre-start", "--no-progress")
+                    with self.captured():
+                        self.assertEqual(btcrpass.main()[0], "correct é")
+
+        self.assertEqual(text_files.detect_encoding(b""), "utf_8_sig")
+        self.assertEqual(text_files.detect_encoding(b"a\0"), "utf_8_sig")
+        self.assertEqual(text_files.detect_encoding(b"abc\0def\0" * 10), "utf_8_sig")
+
+        # What PowerShell 5 really does
+        if shutil.which("powershell"):
+            subprocess.run(["powershell", "-NoProfile", "-Command", "'wrong', ('correct ' + [char]0xe9) > list.txt"],
+                           cwd=self.folder, check=True, capture_output=True)
+            process, = self.run_all(self.btcrecover(*self.wallet, "--passwordlist", "list.txt", "--threads", "1"))
+            self.assertIn("Password found: 'correct é'", process.stdout)
+
+    def test_other_encodings(self):
+        """These can't be detected"""
+        latin = self.write("latin.txt", "wrong\ncorrect é\nanother\n", "latin_1")
+        good = self.write("good.txt", "one\ntwo\n")
+        message = r"latin.txt' isn't a text file encoded in UTF-8 \(the problem is here: '.*correct \\xe9"
+        self.assert_exits(message, "--tokenlist", latin)
+        self.assert_exits(message, "--passwordlist", good, "--exclude-passwordlist", latin)
+        self.assert_exits(message, "--passwordlist", good, "--typos-map", latin, "--typos", "1")
+        self.assert_exits(message, "--passwordlist", good, "--wildcard-custom-list-j", latin)
+        self.assert_exits(message, "--tokenlist", self.write("map_tokens.txt", "a%;" + latin + ";b"))
+
+        # A single bad line of a passwordlist is ignored, but it must be mentioned at the end
+        _, message = self.search_file(latin)
+        self.assertNotIn(btcrpass.searchfailedtext.strip(), message)
+        self.assertIn("1 line(s) of the passwordlist were ignored", message)
+        _, message = self.search_file(good)
+        self.assertEqual(message, btcrpass.searchfailedtext)
+
+    def search_file(self, name):
+        self.parse("--passwordlist", name, "--threads", "1", "--skip-pre-start", "--no-progress")
+        with self.captured():
+            return btcrpass.main()
+
+    def test_every_line_is_ignored(self):
+        """It used to claim that all passwords had been checked"""
+        name = self.write("bad.txt", "é1\né2\né3\n", "latin_1")
+        empty = self.write("empty.txt", "")
+        with self.assertRaisesRegex(SystemExit, "every line of the passwordlist has been ignored"):
+            self.search_file(name)
+        process, empty_process = self.run_all(
+            self.btcrecover(*self.wallet, "--passwordlist", name, "--threads", "2"),
+            self.btcrecover(*self.wallet, "--passwordlist", empty, "--threads", "1"))
+        self.assertIn("every line of the passwordlist has been ignored", process.stderr)
+        self.assertNotIn("have been checked", process.output)
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(empty_process.returncode, 0)
+
+    def test_files_which_do_not_exist(self):
+        missing = self.path("missing.txt")
+        good = self.write("good.txt", "one\ntwo\n")
+        for arguments in (
+            ["--passwordlist", missing],
+            ["--tokenlist", missing],
+            ["--passwordlist", good, "--exclude-passwordlist", missing],
+            ["--passwordlist", good, "--typos-map", missing, "--typos", "1"],
+            ["--passwordlist", good, "--wildcard-custom-list-e", missing],
+            ["--tokenlist", self.write("map_tokens.txt", "a%;" + missing + ";b")],
+            ["--tokenlist", good, "--autosave", self.path("missing/folder.txt")],
+        ):
+            with self.subTest(arguments):
+                self.assert_exits("(No such file|does not exist|can't find)", *arguments)
+
+        seed = ["--no-gui", "--no-pause", "--wallet-type", "bip39", "--addrs", "1FB1Zr39YefYVEQ8s3V9SWsaN8pxpLkboD",
+                "--addr-limit", "1", "--skip-pre-start", "--language", "en", "--mnemonic-length", "12"]
+        mnemonic = ["--mnemonic", wallet_generators.MNEMONIC]
+        processes = self.run_all(
+            self.program("btcrecover.py", "--restore", missing),
+            self.program("btcrecover.py", *self.wallet, "--passwordlist", missing),
+            self.program("btcrecover.py", "--bip39", *mnemonic, "--addressdb", missing, "--passwordlist", good),
+            self.program("seedrecover.py", *seed, "--seedlist", missing),
+            self.program("seedrecover.py", *seed, *mnemonic, "--pathlist", missing),
+            self.program("seedrecover.py", *seed, *mnemonic, "--passphrase-list", missing))
+        for process in processes:
+            self.assertEqual(process.returncode, 1)
+            self.assertRegex(process.stderr, "Error: .*No such file")
+
+    def test_log_cannot_be_written(self):
+        """The log of possible passwords is just an extra"""
+        passwords = self.write("passwords.txt", "wrong\ncorrect é\n")
+        process, = self.run_all(self.btcrecover(
+            *self.wallet, "--passwordlist", passwords, "--threads", "1",
+            "--possible-passwords-file", self.path("missing/folder.log")))
+        self.assertIn("Password found: 'correct é'", process.stdout)
+        self.assertIn("Warning: can't write possible matches", process.stderr)
+
+
+class TestOtherFolder(RobustnessTest):
+    """The programs must also work if they aren't started from the folder of the repository"""
+
+    def test_seed_wallets(self):
+        seed = wallet_generators.bip39_seed(wallet_generators.MNEMONIC, "")
+        address = wallet_generators.bip32_address(seed, -45, -1, -1, 0, 0)
+        arguments = ("--no-gui", "--no-pause", "--addr-limit", "1", "--typos", "0", "--skip-pre-start",
+                     "--threads", "1", "--mnemonic", wallet_generators.MNEMONIC)
+        found, pathlist = self.run_all(
+            self.program("seedrecover.py", *arguments, "--wallet-type", "bip39", "--addrs", address),
+            self.program("seedrecover.py", *arguments, "--wallet-type", "bip39", "--addrs", address,
+                         "--pathlist", "derivationpath-lists/BTC.txt"))
+        for process in found, pathlist:
+            self.assertIn("Seed found: " + wallet_generators.MNEMONIC, process.stdout)
+        # All of the other lists are loaded in the same way
+        previous_folder = os.getcwd()
+        self.addCleanup(os.chdir, previous_folder)
+        os.chdir(self.folder)
+        for name in os.listdir(os.path.join(REPO, "derivationpath-lists")):
+            self.assertTrue(btcrseed.load_pathlist("./derivationpath-lists/" + name))
+        # A file in the current folder takes precedence
+        self.write("BTC.txt", "m/1\n")
+        self.assertEqual(btcrseed.load_pathlist("BTC.txt"), ["m/1"])
+
+    def test_passphrase_and_opencl(self):
+        passwords = self.write("passwords.txt", "wrong\ncorrect\n")
+        wallet = wallet_generators.bip39("correct").arguments(self.folder)
+        programs = [self.btcrecover(*wallet, "--passwordlist", passwords, "--threads", "1")]
+        platforms = opencl_platforms()
+        if platforms:
+            programs.append(self.btcrecover(
+                *wallet_generators.metamask("correct", iterations=3).arguments(self.folder),
+                "--passwordlist", passwords, "--threads", "1",
+                "--enable-opencl", "--opencl-platform", str(platforms[0][0])))
+        for process in self.run_all(*programs):
+            self.assertIn("Password found: 'correct'", process.stdout)
+
+
+class TestLongCommands(RobustnessTest):
+    """The state in an autosave file contains the whole command, which can be very long"""
+
+    def test_many_addresses(self):
+        addresses = [wallet_generators.bitcoin_address(bytes(31) + bytes([i])) for i in range(1, 131)]
+        tokens = self.write("tokens.txt", "one\ntwo\nthree\n")
+        autosave = self.path("search.autosave")
+        process, = self.run_all(self.btcrecover(
+            "--brainwallet", "--autosave", autosave, "--tokenlist", tokens, "--threads", "1", "--addrs", *addresses))
+        self.assertIn("none are correct", process.stdout)
+        restored, = self.run_all(self.program("btcrecover.py", "--restore", autosave))
+        self.assertIn("Skipped all 15 passwords", restored.stdout)
+
+    def start(self, argv_length=100):
+        """Return a new autosave file"""
+        autosave_file = AutosaveFile()
+        _engine.savestate = {"argv": ["x" * argv_length], "ordering_version": b""}
+        _engine.autosave_file = autosave_file
+        _engine.autosave_nextslot = 0
+        _engine.autosave_error = None
+        return autosave_file
+
+    def load(self, content):
+        autosave_file = AutosaveFile(content)
+        with self.captured() as output:
+            _engine.load_savestate(autosave_file)
+        return _engine.savestate["skip"], _engine.savestate["argv"][0], output.getvalue()
+
+    def test_slots(self):
+        """There must always be a complete slot, even if writing the other one is interrupted"""
+        for length in 100, 4000, 5000, 100000:
+            with self.subTest(length):
+                autosave_file = self.start(length)
+                with self.captured():
+                    for skip in range(5):
+                        before = autosave_file.getvalue()
+                        self.assertTrue(btcrpass.do_autosave(skip))
+                        after = autosave_file.getvalue()
+                        self.assertEqual(self.load(after)[:2], (skip, "x" * length))
+                        _engine.autosave_file = autosave_file  # (load() doesn't change this)
+                        if skip:
+                            # The slot which has been written last is damaged
+                            changed = [i for i in range(min(len(before), len(after)), len(after))] or [
+                                i for i in range(len(after)) if before[i:i + 1] != after[i:i + 1]]
+                            damaged = after[:changed[0]] + b"\0" * (len(after) - changed[0])
+                            state = _engine.savestate, _engine.autosave_nextslot
+                            if len(after) > len(before):
+                                self.assertEqual(self.load(damaged)[0], skip - 1)
+                            _engine.savestate, _engine.autosave_nextslot = state
+                size = _engine.get_saveslot_size(_engine.savestate)
+                self.assertEqual(size == 4096, length <= 4000)
+                self.assertLessEqual(len(autosave_file.getvalue()), 2 * size)
+
+    def test_state_which_grows(self):
+        """If the slots have to become larger during a search, the old ones must be valid until that's done"""
+        for autosaves in 1, 2, 3:
+            autosave_file = self.start(3900)
+            with self.captured():
+                for skip in range(autosaves):
+                    btcrpass.do_autosave(skip)
+                _engine.savestate["more"] = "y" * 500
+                before = autosave_file.getvalue()
+                self.assertTrue(btcrpass.do_autosave(10))
+            after = autosave_file.getvalue()
+            self.assertEqual(after[:len(before)], before)
+            state = _engine.savestate, _engine.autosave_nextslot
+            self.assertEqual(self.load(after)[:2], (10, "x" * 3900))
+            self.assertEqual(self.load(after[:-100])[0], autosaves - 1)
+            _engine.savestate, _engine.autosave_nextslot = state
+            with self.captured():
+                for skip in 20, 30, 40:
+                    self.assertTrue(btcrpass.do_autosave(skip))
+                    state = _engine.savestate, _engine.autosave_nextslot
+                    self.assertEqual(self.load(autosave_file.getvalue())[0], skip)
+                    _engine.savestate, _engine.autosave_nextslot = state
+
+    def test_old_files(self):
+        """Files from before there were larger slots must still work"""
+        def slot(skip):
+            return pickle.dumps({"argv": ["old"], "skip": skip}).ljust(4096, b"\0")
+        for content, expected in (
+            (slot(5) + slot(6), 6),
+            (slot(7) + slot(6), 7),
+            (slot(5).rstrip(b"\0") + b"\0", 5),
+            (bytes(4096) + slot(6), 6),
+            (slot(5) + bytes(4096), 5),
+        ):
+            self.assertEqual(self.load(content)[0], expected)
+        # New files with a normal length still have the old format, so that an old version can also read them
+        autosave_file = self.start()
+        with self.captured():
+            btcrpass.do_autosave(1)
+            btcrpass.do_autosave(2)
+        self.assertEqual(pickle.loads(autosave_file.getvalue()),
+                         {"argv": ["x" * 100], "ordering_version": b"", "skip": 1})
+        self.assertEqual(pickle.loads(autosave_file.getvalue()[4096:])["skip"], 2)
 
 
 real_init = btcrpass.UncheckedPasswords.__init__

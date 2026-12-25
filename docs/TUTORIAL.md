@@ -116,6 +116,8 @@ Depending on the number of passwords which need to be tried, running *btcrecover
 
 If interrupted, you can restart testing by either running it with the exact same options, or by providing this option and nothing else: `--restore savefile`. *btcrecover* will then begin testing exactly where it had left off. (Note that the token file, as well as the typos-map file, if used, must still be present and must be unmodified for this to work. If they are not present or if they’ve been changed, *btcrecover* will refuse to start.)
 
+If the autosave file can't be written for a while (e.g. because the disk is full, or because a different program has locked it), *btcrecover* displays a warning, continues, and tries it again later.
+
 The autosave feature is not currently supported with passwordlists, only with token files.
 
 
@@ -139,16 +141,16 @@ If none of the passwords can be checked, the search ends with an explanation, be
 
 If your password contains any non-[ASCII](https://en.wikipedia.org/wiki/ASCII#ASCII_printable_code_chart) (non-English) characters, you will need to add the `--utf8` command-line option to enable Unicode support.
 
-Please note that all input to and output from *btcrecover* must be UTF-8 encoded (either with or without a Byte Order Mark, or "BOM"), so be sure to change the Encoding to UTF-8 when you save any text files. For example in Windows Notepad, the file *Encoding* setting is right next to the *Save* button in the *File* -> *Save As...* dialog.
+Please note that all input to *btcrecover* must be UTF-8 encoded (either with or without a Byte Order Mark, or "BOM"), so be sure to change the Encoding to UTF-8 when you save any text files. (UTF-16 files, such as those which Windows PowerShell 5 creates with `>`, are detected and also work. With any other encoding, *btcrecover* either displays an error, or it ignores those lines of a passwordlist and tells you so.) For example in Windows Notepad, the file *Encoding* setting is right next to the *Save* button in the *File* -> *Save As...* dialog.
 
 On Windows (but usually not on Linux or OS X), you may have trouble if any of the command line options you need to use contain any non-ASCII characters. Usually, if it displays in the command prompt window correctly when you type it in, it will work correctly with `btcrecover.py`. If it doesn't display correctly, please read the section describing how to put [command-line options inside the tokens file](#command-line-options-inside-the-tokens-file).
 
 Also on Windows (but usually not on Linux or OS X), if your password is found it may not be displayed correctly in the command prompt window. Here is an example of what an incorrect output might look like:
 
-    Password found: 'btcr-????-??????'
-    HTML encoded:   'btcr-&#1090;&#1077;&#1089;&#1090;-&#1087;&#1072;&#1088;&#1086;&#1083;&#1100;'
+    Password found: 'btcr-\u0442\u0435\u0441\u0442-\u043f\u0430\u0440\u043e\u043b\u044c'
+    HTML Encoded Password:   'btcr-&#1090;&#1077;&#1089;&#1090;-&#1087;&#1072;&#1088;&#1086;&#1083;&#1100;'
 
-As you can see, the Windows command prompt was incapable of rendering some of the characters (and they were replaced with `?` characters). To view the password that was found, copy and paste the `HTML encoded` line into a text file, and save it with a name that ends with `.html` instead of the usual `.txt`. Double-click the new `.html` file and it will open in your web browser to display the correct password:
+As you can see, some of the characters couldn't be displayed (this also happens if the output is redirected to a file), and they were replaced with codes, or in some cases with `?` characters. To view the password that was found, copy and paste the `HTML Encoded Password` line into a text file, and save it with a name that ends with `.html` instead of the usual `.txt`. Double-click the new `.html` file and it will open in your web browser to display the correct password:
 
     HTML encoded: 'btcr-тест-пароль'
 

@@ -101,7 +101,10 @@ def password_recovery_main(argv=None):
         file=sys.stderr if any(a.startswith("--listp") for a in argv) else sys.stdout,
     )  # --listpass
 
-    btcrpass.parse_arguments(argv)
+    try:
+        btcrpass.parse_arguments(argv)
+    except OSError as e:  # e.g. a file which doesn't exist
+        btcrpass.error_exit(e)
     (password_found, not_found_msg) = btcrpass.main()
 
     if isinstance(password_found, str):
@@ -151,7 +154,10 @@ def seed_recovery_main(argv=None):
     print("Starting", btcrseed.full_version())
 
     btcrseed.register_autodetecting_wallets()
-    mnemonic_sentence, path_coin = btcrseed.main(argv)
+    try:
+        mnemonic_sentence, path_coin = btcrseed.main(argv)
+    except FileNotFoundError as e:
+        btcrpass.error_exit(e)
 
     if mnemonic_sentence:
         success_alert.start_success_beep()

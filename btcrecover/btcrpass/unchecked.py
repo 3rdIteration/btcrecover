@@ -37,6 +37,7 @@ class UncheckedPasswords:
         self.use_file = use_file
         # In a restored session, there can be some from before
         self.failed, self.invalid = saved_state or (0, 0)
+        self.ignored_lines = 0  # of the passwordlist
         self.first_error = None
         self.invalid_reasons = []
         self.saved_to = None
@@ -99,4 +100,7 @@ class UncheckedPasswords:
             if self.invalid_reasons:
                 notice += ": " + "; ".join(self.invalid_reasons)
             notices.append(notice + ".")
+        if self.ignored_lines:
+            notices.append("{:,} line(s) of the {}list were ignored, see the warnings about them."
+                           .format(self.ignored_lines, self.noun))
         return "\n".join(notices)

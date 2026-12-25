@@ -47,6 +47,7 @@ import os
 import random
 import typing
 
+from .. import text_files
 from . import _engine
 
 
@@ -985,6 +986,8 @@ def _count_passwordlist(variations):
         filenames = _passwordlist_filenames()
         if any(filename.endswith(".gz") for filename in filenames):
             raise CountingRequired("the passwordlist is compressed")
+        if any(text_files.get_encoding(filename) != "utf_8_sig" for filename in filenames):
+            raise CountingRequired("the passwordlist isn't encoded in UTF-8")
         sizes = [os.path.getsize(filename) for filename in filenames]
         if sum(sizes) <= MAX_FILE_IN_RAM:
             lines = []

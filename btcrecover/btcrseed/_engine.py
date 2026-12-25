@@ -31,7 +31,7 @@ from typing import AnyStr, List, Optional, Sequence, Tuple, TypeVar, Union
 
 # Import modules bundled with BTCRecover
 from .. import aezeed, btcrpass
-from .. import success_alert
+from .. import success_alert, text_files
 from . import cli
 from ..addressset import AddressSet
 from lib.bitcoinlib import encoding
@@ -261,13 +261,27 @@ def compress_pubkey(uncompressed_pubkey):
     return chr((uncompressed_pubkey[-1] & 1) + 2).encode() + uncompressed_pubkey[1:33]
 
 
+# The folder which contains derivationpath-lists
+BTCRECOVER_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 def load_pathlist(pathlistFile):
-    with open(pathlistFile, "r") as pathlist_file:
+    # The lists which belong to BTCRecover must also be found if it's started from a different folder
+    if not os.path.exists(pathlistFile):
+        bundled_file = os.path.join(BTCRECOVER_DIR, pathlistFile)
+        if os.path.exists(bundled_file):
+            pathlistFile = bundled_file
+    with open_text_file(pathlistFile) as pathlist_file:
         return [line.split("#")[0].strip() for line in pathlist_file
                 if line.strip() and line[0] != '#']
 
+def open_text_file(filename):
+    try:
+        return text_files.open_text_file(filename)
+    except OSError as e:
+        btcrpass.error_exit("can't open the file:", e)
+
 def load_passphraselist(passphraselistFile):
-    with open(passphraselistFile, "r") as passphraselist_file:
+    with open_text_file(passphraselistFile) as passphraselist_file:
         return passphraselist_file.read().splitlines()
 
 import hmac

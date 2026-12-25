@@ -42,7 +42,7 @@ import sys, argparse, itertools, string, re, multiprocessing, signal, os, pickle
 
 # Import modules bundled with BTCRecover
 import btcrecover.opencl_helpers
-from .. import safe_output, success_alert
+from .. import safe_output, success_alert, text_files
 from ..safe_output import safe_print
 from ..trezor_common_mistakes import TREZOR_COMMON_MISTAKES
 import lib.cardano.cardano_utils as cardano
@@ -247,15 +247,13 @@ incompletesearchtext = "\nThe search has finished, and none of the passwords whi
 def load_customTokenWildcard(customTokenWildcardFile):
     customTokenWildcards = ['']
     if customTokenWildcardFile:
+        # (if this didn't work, the search would be useless, because passwords would be missing)
         try:
-            customTokenWildcards_File = open(customTokenWildcardFile, "r", encoding="utf-8", errors='ignore')
-            customTokenWildcards_Lines = customTokenWildcards_File.readlines()
-
-            for customTokenWildcard in customTokenWildcards_Lines:
-                customTokenWildcards.append(customTokenWildcard.strip())
-            customTokenWildcards_File.close()
-        except Exception as e:
-            print(e)
+            with text_files.open_text_file(customTokenWildcardFile) as customTokenWildcards_File:
+                for customTokenWildcard in customTokenWildcards_File:
+                    customTokenWildcards.append(customTokenWildcard.strip())
+        except OSError as e:
+            error_exit("can't read the custom wildcard list:", e)
     return customTokenWildcards
 
 # Assemble and output some information about the current system and python environment.
@@ -743,8 +741,14 @@ def syntax_check_range(m):
     return tstr("")
 
 
-# Loads the savestate from the more recent save slot in an autosave_file (into a global)
+# An autosave file has two slots, which are overwritten alternately, so that there's always a complete one.
+# They have this size, or a multiple of it if that isn't enough (e.g. because of a very long command); then
+# savestate["slot_size"] contains the actual size.
 SAVESLOT_SIZE = 4096
+
+
+def get_saveslot_size(state):
+    return state.get("slot_size", SAVESLOT_SIZE)
 
 
 class SavestateVersionError(Exception):
@@ -767,29 +771,41 @@ class _SavestateUnpickler(pickle.Unpickler):
                 "' which is not available in this version of BTCRecover") from e
 
 
+# Loads the savestate from the more recent save slot in an autosave_file (into a global)
 def load_savestate(autosave_file):
     global savestate, autosave_nextslot
     savestate0 = savestate1 = first_error = version_error = None
-    # Try to load both save slots, ignoring pickle errors at first
-    autosave_file.seek(0)
-    try:
-        savestate0 = _SavestateUnpickler(autosave_file).load()
-    except SavestateVersionError as e:
-        version_error = version_error or e
-        first_error = e
-    except Exception as e:
-        first_error = e
-    else:  assert autosave_file.tell() <= SAVESLOT_SIZE, "load_savestate: slot 0 data <= "+str(SAVESLOT_SIZE)+" bytes long"
-    autosave_file.seek(0, os.SEEK_END)
-    autosave_len = autosave_file.tell()
-    if autosave_len > SAVESLOT_SIZE:  # if the second save slot is present
-        autosave_file.seek(SAVESLOT_SIZE)
+
+    # Returns the state in the slot at this position of the file, or None if there isn't a complete one
+    def load_slot(position):
+        nonlocal first_error, version_error
+        autosave_file.seek(position)
         try:
-            savestate1 = _SavestateUnpickler(autosave_file).load()
+            state = _SavestateUnpickler(autosave_file).load()
         except SavestateVersionError as e:
             version_error = version_error or e
-        except Exception: pass
-        else:  assert autosave_file.tell() <= 2*SAVESLOT_SIZE, "load_savestate: slot 1 data <= "+str(SAVESLOT_SIZE)+" bytes long"
+            if position == 0: first_error = e
+            return None
+        except Exception as e:
+            if position == 0: first_error = e
+            return None
+        if not isinstance(state, dict) or position not in (0, get_saveslot_size(state)):
+            return None  # this isn't the start of a slot
+        assert autosave_file.tell() <= position + get_saveslot_size(state), \
+            "load_savestate: data <= " + str(get_saveslot_size(state)) + " bytes long"
+        return state
+
+    savestate0 = load_slot(0)
+    autosave_file.seek(0, os.SEEK_END)
+    autosave_len = autosave_file.tell()
+    if autosave_len > SAVESLOT_SIZE:  # if the second save slot could be present
+        # Its position depends on the size of the slots. If this had to be increased, the slots of the
+        # old size can still be there too, but the one with the larger size is more recent.
+        for position in range(SAVESLOT_SIZE, autosave_len, SAVESLOT_SIZE):
+            savestate1 = load_slot(position) or savestate1
+        if savestate0 and savestate1 and get_saveslot_size(savestate1) > get_saveslot_size(savestate0):
+            savestate, autosave_nextslot = savestate1, 0
+            return
     else:
         # Convert an old format file to a new one by making it at least SAVESLOT_SIZE bytes long
         autosave_file.write((SAVESLOT_SIZE - autosave_len) * b"\0")
@@ -798,7 +814,7 @@ def load_savestate(autosave_file):
     if savestate0 and savestate1:
         use_slot = 0 if savestate0["skip"] >= savestate1["skip"] else 1
     elif savestate0:
-        if autosave_len > SAVESLOT_SIZE:
+        if autosave_len > get_saveslot_size(savestate0):
             print("Warning: Data in second autosave slot was corrupted, using first slot", file=sys.stderr)
         use_slot = 0
     elif savestate1:
@@ -905,10 +921,11 @@ class MakePeekable(object):
 # * After deciding which one file to potentially use, check it against the require_data
 #   or new_or_empty "no-exception" constraints and just return None if either fails.
 #   (These are "soft" fails which don't raise exceptions.)
-# * Tries to open (if not already opened) and return the file, letting any exception
-#   raised by open (a "hard" fail) to pass up.
+# * Tries to open (if not already opened) and return the file, or exits with an error
+#   message if that's not possible (a "hard" fail).
 # * For Unicode builds (when tstr == unicode), returns an io.TextIOBase which produces
 #   unicode strings if and only if mode is text (is not binary / does not contain "b").
+#   Files can also be encoded in UTF-16 if that can be detected.
 # * The results of opening stdin more than once are undefined.
 def open_or_use(filename, mode = "r",
         funccall_file    = None,   # already-opened file used if filename == "__funccall"
@@ -917,7 +934,7 @@ def open_or_use(filename, mode = "r",
         require_data     = None,   # open if file is non-empty, else return None
         new_or_empty     = None,   # open if file is new or empty, else return None
         make_peekable    = None,   # the returned file object is given a peek method
-        decoding_errors  = None):  # the Unicode codec error mode (default: strict)
+        decoding_errors  = None):  # the Unicode codec error mode (default: exit with an error message)
     assert not(permit_stdin and require_data), "open_or_use: stdin cannot require_data"
     assert not(permit_stdin and new_or_empty), "open_or_use: stdin is never new_or_empty"
     assert not(require_data and new_or_empty), "open_or_use: can either require_data or be new_or_empty"
@@ -940,10 +957,14 @@ def open_or_use(filename, mode = "r",
                 assert isinstance(funccall_file, io.TextIOBase), "already opened file isa io.TextIOBase producing unicode"
         return MakePeekable(funccall_file) if make_peekable else funccall_file;
     #
+    def open_stdin():
+        encoding = sys.stdin.encoding or "utf_8_sig"
+        return io.open(sys.stdin.fileno(), mode, encoding=encoding, errors=
+                       decoding_errors or text_files.exit_on_decoding_error("the standard input", encoding))
+    #
     if permit_stdin and filename == "-":
         if tstr == str and "b" not in mode:
-            sys.stdin = io.open(sys.stdin.fileno(), mode,
-                                encoding= sys.stdin.encoding or "utf_8_sig", errors= decoding_errors)
+            sys.stdin = open_stdin()
         if make_peekable:
             sys.stdin = MakePeekable(sys.stdin)
         return sys.stdin
@@ -952,8 +973,7 @@ def open_or_use(filename, mode = "r",
     if not filename and default_filename:
         if permit_stdin and default_filename == "-":
             if tstr == str and "b" not in mode:
-                sys.stdin = io.open(sys.stdin.fileno(), mode,
-                                    encoding= sys.stdin.encoding or "utf_8_sig", errors= decoding_errors)
+                sys.stdin = open_stdin()
             if make_peekable:
                 sys.stdin = MakePeekable(sys.stdin)
             return sys.stdin
@@ -975,17 +995,16 @@ def open_or_use(filename, mode = "r",
     if new_or_empty and os.path.exists(filename) and (os.path.getsize(filename) > 0 or not os.path.isfile(filename)):
         return None
     #
-    if tstr == str and "b" not in mode:
-        if filename[-3:] == ".gz":
-            mode = mode + "t"
-            file = gzip.open(filename, mode, encoding="utf_8_sig", errors=decoding_errors)
-        else:
-            file = io.open(filename, mode, encoding="utf_8_sig", errors=decoding_errors)
-    else:
-        if filename[-3:] == ".gz":
+    try:
+        if tstr == str and "b" not in mode:
+            assert mode == "r", "open_or_use: text files are only opened for reading"
+            file = text_files.open_text_file(filename, decoding_errors)
+        elif filename[-3:] == ".gz":
             file = gzip.open(filename, mode)
         else:
             file = open(filename, mode)
+    except OSError as e:
+        error_exit("can't open the file:", e)
     #
     if "b" not in mode:
         if file.read(5) == br"{\rtf":
@@ -1800,7 +1819,10 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
             if isinstance(count_or_error_msg, str):
                 error_exit(arg_name, arg_val, ":", count_or_error_msg)
             if count_or_error_msg:
-                load_backreference_maps_from_token(arg_val)
+                try:
+                    load_backreference_maps_from_token(arg_val)
+                except OSError as e:
+                    error_exit(arg_name, arg_val, ": can't open the map file:", e)
     if args.typos_insert:
         typos_insert_expanded  = tuple(expand_wildcards_generator(args.typos_insert))
     if args.typos_replace:
@@ -2970,7 +2992,10 @@ def parse_tokenlist(tokenlist_file, first_line_num = 1):
                 error_exit("on line", str(line_num)+":", count_or_error_msg)
             elif count_or_error_msg:
                 has_any_wildcards = True  # (a global)
-                load_backreference_maps_from_token(token)
+                try:
+                    load_backreference_maps_from_token(token)
+                except OSError as e:
+                    error_exit("on line", str(line_num)+":", "can't open the map file:", e)
 
             # Check for tokens which look suspiciously like command line options
             # (using a private ArgumentParser member func is asking for trouble...)
@@ -3033,7 +3058,7 @@ def load_backreference_maps_from_token(token):
             if savestate and not backreference_maps_sha1:
                 backreference_maps_sha1 = hashlib.sha1()
             backreference_maps[map_filename] = \
-                parse_mapfile(open(map_filename, "r"), backreference_maps_sha1, "backreference map", same_permitted=True)
+                parse_mapfile(text_files.open_text_file(map_filename), backreference_maps_sha1, "backreference map", same_permitted=True)
 
 
 ################################### Password Generation ###################################
@@ -3173,7 +3198,8 @@ class DuplicateChecker(object):
 # instead of producing lists, for each iteration single integers <= chunksize are produced
 # (only the last integer might be < than chunksize), useful for counting or skipping passwords.
 def init_password_generator():
-    global password_dups, token_combination_dups, dupcheck_limits, passwordlist_warnings
+    global password_dups, token_combination_dups, dupcheck_limits, passwordlist_warnings, passwordlist_ignored_lines
+    passwordlist_ignored_lines = 0
     password_dups = token_combination_dups = None
     # The number of items after which each DuplicateChecker has to stop (or has stopped) adding more of them
     dupcheck_limits = dict(savestate.get("dupcheck_limits", ())) if savestate else dict()
@@ -3807,14 +3833,18 @@ def passwordlist_warn(line_num, *args):
 # used by password_generator() as base passwords that can undergo further modifications.
 def passwordlist_base_password_generator():
     global initial_passwordlist, passwordlist_warnings
-    global passwordlist_file, passwordlist_first_line_num
+    global passwordlist_file, passwordlist_first_line_num, passwordlist_ignored_lines
     global loaded_wallet
 
+    ignored_lines = 0
     line_num = passwordlist_first_line_num
     for password_base in initial_passwordlist:  # note that these have already been syntax-checked
         if password_base is not None:           # happens if there was a wildcard syntax error
             yield password_base
+        else:
+            ignored_lines += 1
         line_num += 1                           # count both valid lines and ones with syntax errors
+    lines = len(initial_passwordlist)
 
     if not passwordlist_allcached:
 
@@ -3829,6 +3859,11 @@ def passwordlist_base_password_generator():
             passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
         assert not passwordlist_file.closed
 
+        def ignore_line(message):
+            nonlocal ignored_lines
+            ignored_lines += 1
+            passwordlist_warn(line_num, message)
+
         for i in range(9999):
             if multiFile:
                 file_suffix = "_" + '{:04d}'.format(i) + ".txt"
@@ -3837,28 +3872,28 @@ def passwordlist_base_password_generator():
                 firstRun = False
                 print("Notice: Loading File: ", filename)
             else:
-                try:
-                    passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
-                    print("Notice: Loading File: ", filename)
-                except FileNotFoundError:
+                if not os.path.exists(filename):
                     continue
+                passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
+                print("Notice: Loading File: ", filename)
 
             for line_num, password_base in enumerate(passwordlist_file, line_num):  # not yet syntax-checked
+                lines += 1
                 password_base = password_base.strip("\r\n")
                 try:
                     check_chars_range(password_base, "line", no_replacement_chars=True)
                 except SystemExit as e:
-                    passwordlist_warn(line_num, e.code)
+                    ignore_line(e.code)
                     continue
                 if args.has_wildcards and "%" in password_base:
                     count_or_error_msg = count_valid_wildcards(password_base, permit_contracting_wildcards=True)
                     if isinstance(count_or_error_msg, str):
-                        passwordlist_warn(line_num, count_or_error_msg)
+                        ignore_line(count_or_error_msg)
                         continue
                     try:
                         load_backreference_maps_from_token(password_base)
                     except IOError as e:
-                        passwordlist_warn(line_num, e)
+                        ignore_line(e)
                         continue
 
                 if args.seedgenerator:
@@ -3878,6 +3913,10 @@ def passwordlist_base_password_generator():
             print("\n"+"Warning:", passwordlist_warnings-MAX_PASSWORDLIST_WARNINGS,
                   "additional warnings were suppressed", file=sys.stderr)
         passwordlist_warnings = None  # ignore warnings during future runs of the same passwordlist
+    passwordlist_ignored_lines = ignored_lines
+    if ignored_lines and ignored_lines == lines:
+        error_exit("nothing can be tried, because every line of the passwordlist has been ignored (see the warnings)."
+                   " It should be a text file with the encoding UTF-8.")
 
     try:
         # Prepare for a potential future run of the same passwordlist
@@ -4625,29 +4664,42 @@ def write_savestate(skip):
     global autosave_nextslot
     assert autosave_file and not autosave_file.closed,           "write_savestate: autosave_file is open"
     assert isinstance(savestate, dict) and "argv" in savestate, "write_savestate: savestate is initialized"
+    savestate["skip"] = skip  # overwrite the one item which changes for each autosave
+    slot_size = get_saveslot_size(savestate)
+    data      = pickle.dumps(savestate)
+    if len(data) > slot_size:
+        # Use larger slots, with some space for what might be added later. Begin with the second one of these,
+        # because it's located after both of the old slots, which therefore stay valid until it's complete.
+        slot_size = (len(data) + 1024 + SAVESLOT_SIZE - 1) // SAVESLOT_SIZE * SAVESLOT_SIZE
+        slot_size = max(slot_size, 2 * get_saveslot_size(savestate))
+        data      = pickle.dumps(dict(savestate, slot_size = slot_size))
+        autosave_file.seek(0, os.SEEK_END)
+        if autosave_file.tell() > 0:
+            autosave_nextslot = 1
     # Erase the target save slot so that a partially written save will be recognized as such
     if autosave_nextslot == 0:
         start_pos = 0
         autosave_file.seek(start_pos)
-        autosave_file.write(SAVESLOT_SIZE * b"\0")
+        autosave_file.write(slot_size * b"\0")
         autosave_file.flush()
         try:   os.fsync(autosave_file.fileno())
         except Exception: pass
         autosave_file.seek(start_pos)
     else:
         assert autosave_nextslot == 1
-        start_pos = SAVESLOT_SIZE
+        start_pos = slot_size
         autosave_file.seek(start_pos)
         autosave_file.truncate()
         try:   os.fsync(autosave_file.fileno())
         except Exception: pass
-    savestate["skip"] = skip  # overwrite the one item which changes for each autosave
-    pickle.dump(savestate, autosave_file)
-    assert autosave_file.tell() <= start_pos + SAVESLOT_SIZE, "write_savestate: data <= "+str(SAVESLOT_SIZE)+" bytes long"
+    autosave_file.write(data)
+    assert autosave_file.tell() <= start_pos + slot_size, "write_savestate: data <= "+str(slot_size)+" bytes long"
     autosave_file.flush()
     try:   os.fsync(autosave_file.fileno())
     except Exception: pass
     autosave_nextslot = 1 if autosave_nextslot==0 else 0
+    if slot_size != SAVESLOT_SIZE:  # (otherwise the file has the same format as it always had)
+        savestate["slot_size"] = slot_size
 
 def count_passwords_async(current_passwords_count):
     try:
@@ -5431,6 +5483,7 @@ def main():
 
     if password_found is not False:
         return password_found, None
+    unchecked_passwords.ignored_lines = passwordlist_ignored_lines
     notice = unchecked_passwords.get_notice()
     if notice:  # don't claim that everything has been checked
         return False, incompletesearchtext + "\n" + notice
