@@ -1025,6 +1025,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#non-bip44-ripple-xrp-recoveries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Non-BIP44 Ripple (XRP) Recoveries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#basic-stacks-recoveries" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2646,7 +2657,7 @@ Seedrecover.py has been set up so that the defaults should get a result for the 
 </ul>
 <p><strong>Wallets with Compatibility Issues</strong>(Due to not following derivation standards...)</p>
 <ul>
-<li>Atomic Wallet. (Non-Standard derivation for ETH (And all ERC20 tokens), needs to be used with the <code>--checksinglexpubaddress</code>, XRP)</li>
+<li>Atomic Wallet. (Non-Standard derivation for ETH (And all ERC20 tokens), needs to be used with the <code>--checksinglexpubaddress</code>. XRP is supported with <code>--wallet-type rippleatomic</code>)</li>
 <li>Abra Wallet. (Non-Standard seed format, first word is Non-BIP39 "at", the last 12 are BIP39 (and checksum) but unable to reproduce derivation)</li>
 </ul>
 <h2 id="examples">Examples</h2>
@@ -2700,6 +2711,14 @@ the Solidity address:</p>
 </code></pre></div></p>
 <p>One missing word, secret derivation path of "//hard/soft///btcr-test-password" The soft/hard derivation path is passed to the program via the --substrate-path argument and the password is treated the same as a passphrase (Without the leading ///)
 <div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type polkadotsubstrate --addrs 12uMBgecqfkHTYZE4GFRx847CwR7sfs2bTdPbPLpzeMDGFwC --mnemonic "toilet assume drama keen dust warrior stick quote palace imitate music disease" --passphrase-arg btcr-test-password --substrate-path //hard/soft
+</code></pre></div></p>
+<h3 id="non-bip44-ripple-xrp-recoveries">Non-BIP44 Ripple (XRP) Recoveries</h3>
+<p>Some wallets don't use the standard <code>m/44'/144'/0'/0/0</code> derivation for XRP. Instead they turn the mnemonic into an XRP "family seed" (the <code>s...</code> secret used by the XRP Ledger's original key scheme) and derive the account from that. These wallet types print the recovered family seed, which can be imported into any XRP wallet that accepts a secret.</p>
+<p><code>ripplefamilyseed</code> - The last 16 bytes of the mnemonic's BIP39 entropy are used directly as the family seed (Eg: the non-BIP44 XRP address from ELLIPAL). For a 12 word mnemonic this is the whole entropy, for a 24 word mnemonic it is the second half. There is no PBKDF2 step, so this is very fast, but GPU acceleration and BIP39 passphrases aren't supported. Address generation limit is the number of family seed account indexes to check (XRP wallets only use index 0, so leave it at 1).
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type ripplefamilyseed --addrs rPucM9Rs6nuUKYDXT7qDjAJYVASXhVCPDk --mnemonic "hurry fame stable post defense struggle venture asthma tortoise key prize void" --addr-limit 1
+</code></pre></div></p>
+<p><code>rippleatomic</code> - Atomic Wallet. The standard BIP39 seed is derived to <code>m/44'/144'/0'/0/0</code>, then the first 16 bytes of that node's chain code are used as the family seed.
+<div class="highlight"><pre><span></span><code>python seedrecover.py --wallet-type rippleatomic --addrs r9doXsrUkunFHNNiTNCfU2ypLkDcxvPw1q --mnemonic "certain come keen collect slab gauge photo inside mechanic deny leader drop" --addr-limit 1
 </code></pre></div></p>
 <h3 id="basic-stacks-recoveries">Basic Stacks Recoveries</h3>
 <p>One missing word, address generation limit of 10. (So will check the first 10 "accounts" for a given seed)
