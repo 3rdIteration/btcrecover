@@ -2891,9 +2891,8 @@ python btcrecover.py --wallet wallet.dat --tokenlist tokens.txt [other-options..
 </ul>
 </li>
 </ol>
-<p>After a short delay, <em>btcrecover</em> should begin testing passwords and will display a progress bar and an ETA as shown below. If it appears to be stuck just counting upwards with the message <code>Counting passwords ...</code> and no progress bar, please read the <a href="../Limitations_and_Caveats/#memory">Memory limitations</a> section. If that doesn't help, then you've probably chosen too many tokens or typos to test resulting in more combinations than your system can handle (although the <a href="../tokenlist_file/#token-counts"><code>--max-tokens</code></a> option may be able to help).</p>
-<div class="highlight"><pre><span></span><code>Counting passwords ...
-Done
+<p>After a short delay, <em>btcrecover</em> should begin testing passwords and will display a progress bar and an ETA as shown below. If it exits because the ETA is greater than the <code>--max-eta</code> option, then you've probably chosen too many tokens or typos to test resulting in more combinations than your system can handle (although the <a href="../tokenlist_file/#token-counts"><code>--max-tokens</code></a> option may be able to help). If it appears to be stuck just counting upwards with the message <code>Counting passwords</code> and no progress bar, please read the <a href="../Limitations_and_Caveats/#memory">Memory limitations</a> section.</p>
+<div class="highlight"><pre><span></span><code>Calculated that there are 7,661,527 passwords to try
 Using 4 worker threads
 439 of 7661527 [-------------------------------] 0:00:10, ETA:  2 days, 0:25:56
 </code></pre></div>

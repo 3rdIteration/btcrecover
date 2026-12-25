@@ -2501,8 +2501,18 @@
 <p>Because this software is beta software, and also because it interacts with other beta software, it’s entirely possible that it may fail to find a password which it’s been correctly configure by you to find.</p>
 <h2 id="resource-usage">Resource Usage</h2>
 <h3 id="memory">Memory</h3>
-<p>When <em>btcrecover</em> starts, it's first task is to count all the passwords it's about to try, looking for and recording duplicates for future reference (so that no password is tried twice) and also so it can display an ETA. This duplicate checking can take <strong>a lot</strong> of memory, depending on how many passwords need to be counted, but in some circumstances it can also save a lot of time. If <em>btcrecover</em> appears to hang after displaying the <code>Counting passwords ...</code> message, or if it outright crashes, try running it again with the <code>--no-dupchecks</code> option. After this initial counting phase, it doesn't use up much RAM as it searches through passwords.</p>
-<p>Although this initial counting phase can be skipped by using the <code>--no-eta</code> option, it's not recommended. If you do use <code>--no-eta</code>, it's highly recommended that you also use <code>--no-dupchecks</code> at the same time.</p>
+<p>Before <em>btcrecover</em> starts a search, it determines how many passwords it's about to try, so that it can display an ETA, and so that it can refuse to start a search which would take longer than <code>--max-eta</code>:</p>
+<ul>
+<li>If there are more than about a million, it calculates how many there are. This is instant, no matter how many there are. The result is exact for most tokenlists and seeds. It's an approximation (displayed as <code>about</code>) if there could be duplicates, or if there are typos, length limits or regular expressions. It's usually slightly too high, because duplicates are only found during the search; the ETA is adjusted while this happens.</li>
+<li>If there are fewer, or if they can't be calculated, it generates and counts all of them first. For example, this is required if typos are combined with <code>--regex-only</code>, or for <code>--truncate-length</code>. If this takes more than a few seconds, <code>Counting passwords</code> is displayed along with the reason.</li>
+</ul>
+<p>Use <code>--exact-count</code> to always count them. The <code>--no-eta</code> option disables both, but then there is no ETA, and <code>--max-eta</code> is ignored.</p>
+<p>By default, <em>btcrecover</em> also remembers all the passwords it has generated, so that no password is tried twice. This duplicate checking can take <strong>a lot</strong> of memory, about 200 bytes per password, but in some circumstances it can also save a lot of time. It happens while the passwords are counted, or else during the search. You can disable it with the <code>--no-dupchecks</code> option.</p>
+<p>If your PC's memory is almost full, <em>btcrecover</em> turns duplicate checking off by itself, displays a notice, and continues with the search. No passwords are missed because of this, but some might be tried more than once. Please note:</p>
+<ul>
+<li>If you later continue such a search with <code>--skip</code>, you must also add <code>--no-dupchecks</code> as described in the notice, otherwise some passwords could be missed. This isn't required if you use <code>--autosave</code>.</li>
+<li>If a search is divided between servers with <code>--worker</code>, all of them must agree on what's a duplicate, so it can't be turned off during the search. In this case the search ends with an error instead. Use <code>--no-dupchecks</code> on all of the servers if you divide a large search.</li>
+</ul>
 <p>Before the main search begins <em>btcrecover</em> runs a short benchmark to estimate how
 quickly passwords or seeds can be checked. The timed measurement normally targets
 about 0.5 seconds, with additional time for setup and warm-up. A single slow batch
