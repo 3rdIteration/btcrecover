@@ -825,7 +825,9 @@ class TestWorkers(RobustnessTest):
 
         def kill():
             while len(kills) < 3 and not finished.wait(1.7):
-                children = multiprocessing.active_children()
+                # (not one which is still starting, because that's not a crash: see test_some_workers_cannot_start)
+                children = [child for child in multiprocessing.active_children()
+                            if os.path.exists(self.path("checked%d.txt" % child.pid))]
                 if children:
                     children[len(kills) % len(children)].kill()
                     kills.append(1)
@@ -990,12 +992,13 @@ class TestWorkers(RobustnessTest):
             _engine._worker_initialization_error = None
 
     def test_dynamic_count(self):
-        """This hidden option can only work if processes are forked, but it must not prevent a search"""
+        """This hidden option made two processes read the same file, so passwords were missed. Now it's ignored."""
         passwords = self.write("passwords.txt", "".join("p%d\n" % i for i in range(20000)) + "correct\n")
         wallet = wallet_generators.metamask("correct", iterations=3).arguments(self.folder)
         for process in self.run_all(*(self.btcrecover(
                 *wallet, "--passwordlist", passwords, "--dynamic-passwords-count", "--threads", threads)
                 for threads in ("1", "2"))):
+            self.assertIn("--dynamic-passwords-count is ignored", process.stdout)
             self.assertIn("Password found: 'correct'", process.stdout)
 
 

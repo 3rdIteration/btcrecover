@@ -72,7 +72,7 @@ def init_parser_common():
         parser_common.add_argument("--max-eta",     type=int, default=168,  metavar="HOURS", help="max estimated runtime before refusing to even start (default: %(default)s hours, i.e. 1 week)")
         parser_common.add_argument("--no-eta",      action="store_true",    help="disable calculating the estimated time to completion")
         parser_common.add_argument("--exact-count", action="store_true",    help="always count the passwords one by one before the search starts (default: calculate about how many there are if there are many)")
-        parser_common.add_argument("--dynamic-passwords-count", action="store_true", help=argparse.SUPPRESS) #help="start trying the passwords while they are being counted")
+        parser_common.add_argument("--dynamic-passwords-count", action="store_true", help=argparse.SUPPRESS)  # (ignored; it's only kept for existing scripts and autosave files)
         parser_common.add_argument("--no-dupchecks", "-d", action="count", default=0, help="disable duplicate guess checking to save memory; specify up to four times for additional effect")
         parser_common.add_argument("--no-progress", action="store_true",   default=not sys.stdout.isatty(), help="disable the progress bar")
         parser_common.add_argument(
