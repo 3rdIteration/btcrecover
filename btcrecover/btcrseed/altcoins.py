@@ -231,6 +231,211 @@ class WalletRipple(WalletBIP39):
         super(WalletRipple, self).__setstate__(state)
         # (re-)load the required libraries after being unpickled
 
+
+############### Ripple family seeds (non-BIP44)  ###############
+
+# The XRP Ledger's original ("rippled") key scheme: a 16-byte "family seed"
+# (the secret that is shown to users as s...) is turned into a secp256k1 key pair:
+#
+#   root_priv    = first valid SHA512Half(seed || seq32)           seq = 0, 1, ...
+#   root_pub     = compressed(root_priv * G)
+#   account_priv = root_priv + first valid
+#                  SHA512Half(root_pub || account_index32 || sub32) sub = 0, 1, ...
+#
+# ("SHA512Half" is the first 32 bytes of SHA-512; "valid" means 0 < k < n.)
+# Every XRP library (ripple-keypairs, xrpl.js, xrpl-py) uses account_index 0.
+
+def xrp_sha512half(data):
+    return hashlib.sha512(data).digest()[:32]
+
+
+def xrp_family_seed_keys(family_seed, account_indexes=(0,)):
+    """Yield (account_index, privkey_bytes, compressed_pubkey) for an XRP family seed."""
+    seq = 0
+    while True:
+        root_int = bytes_to_int(xrp_sha512half(family_seed + struct.pack(">I", seq)))
+        seq += 1
+        if 0 < root_int < GENERATOR_ORDER:
+            break
+    root_pub = privkey_to_pubkey(int_to_bytes(root_int, 32), compressed=True)
+
+    for account_index in account_indexes:
+        sub = 0
+        while True:
+            tweak_int = bytes_to_int(xrp_sha512half(
+                root_pub + struct.pack(">I", account_index) + struct.pack(">I", sub)))
+            sub += 1
+            if 0 < tweak_int < GENERATOR_ORDER:
+                break
+        privkey = int_to_bytes((root_int + tweak_int) % GENERATOR_ORDER, 32)
+        yield account_index, privkey, privkey_to_pubkey(privkey, compressed=True)
+
+
+def xrp_encode_family_seed(family_seed):
+    """Encode a 16-byte family seed as an XRP secret (s...)."""
+    return base58_tools.b58encode_check(
+        b"\x21" + family_seed, alphabet=base58_tools.XRP_ALPHABET).decode()
+
+
+def _xrp_report_family_seed_match(family_seed, account_index, privkey, source):
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(timestamp, ": ***MATCHING SEED FOUND***, Matched on XRP family seed derived from", source,
+          "(account index", str(account_index) + ")")
+    if len(family_seed) == 16:
+        print(timestamp, ": XRP secret (family seed, importable into XRP wallets):",
+              xrp_encode_family_seed(family_seed))
+    else:
+        print(timestamp, ": XRP family seed (hex, non-standard length):", family_seed.hex())
+    print(timestamp, ": XRP account private key (hex):", privkey.hex())
+
+
+@register_selectable_wallet_class('Ripple Non-BIP44: BIP39 entropy used as XRP family seed (Eg: ELLIPAL)')
+class WalletRippleFamilySeed(WalletRipple):
+    """XRP wallets that skip BIP39 seed generation entirely.
+
+    The last 16 bytes of the mnemonic's raw entropy are used directly as the
+    XRP family seed, so there is no PBKDF2 step and checking is very fast.
+    (For 12 words that is the whole entropy; for 24 words it is the second half,
+    which has been confirmed against a real 24 word wallet.)
+
+    The address generation limit is the number of family-seed account indexes
+    to check (normally 1, as XRP wallets only use account index 0).
+    """
+
+    def __init__(self, path=None, loading=False):
+        super(WalletRippleFamilySeed, self).__init__(path, loading)
+        self._kdf_overhead = 0.0  # No PBKDF2, only SHA-512 hashing
+
+    # GPU acceleration only speeds up BIP39's PBKDF2, which this scheme doesn't use.
+    # Raising AttributeError makes hasattr() false, so seedrecover refuses --enable-opencl.
+    @property
+    def _return_verified_password_or_false_opencl(self):
+        raise AttributeError("XRP family seed wallets don't use PBKDF2, so OpenCL isn't supported")
+
+    @classmethod
+    def create_from_params(cls, *args, **kwargs):
+        if kwargs.get("mpk") or (args and args[0]):
+            raise ValueError("an extended public key can't be used with XRP family seed wallets; "
+                             "search by address instead")
+        return super(WalletRippleFamilySeed, cls).create_from_params(*args, **kwargs)
+
+    def config_mnemonic(self, *args, **kwargs):
+        super(WalletRippleFamilySeed, self).config_mnemonic(*args, **kwargs)
+        if self._derivation_salts != [b""]:
+            print("Note: BIP39 passphrases are ignored by XRP family seed wallets (only the mnemonic is used)")
+            self._derivation_salts = [b""]
+
+    def passwords_per_seconds(self, seconds):
+        if not self._passwords_per_second:
+            # One scalar multiply for the root key, then one per account index
+            scalar_multiplies = 1 + self._addrs_to_generate
+            self._passwords_per_second = \
+                calc_passwords_per_second(self._checksum_ratio, self._kdf_overhead, scalar_multiplies)
+        return max(int(round(self._passwords_per_second * seconds)), 1)
+
+    def _mnemonic_to_entropy(self, mnemonic_words):
+        """Return the BIP39 entropy bytes, or None if the checksum doesn't match."""
+        try:
+            bit_string = "".join(self._word_to_binary[w] for w in mnemonic_words)
+        except KeyError:
+            return None
+        cksum_len_in_bits = len(mnemonic_words) // 3
+        entropy_len_in_bits = len(bit_string) - cksum_len_in_bits
+        entropy_bytes = int_to_bytes(int(bit_string[:entropy_len_in_bits], 2), entropy_len_in_bits // 8)
+        if hashlib.sha256(entropy_bytes).digest()[0] >> (8 - cksum_len_in_bits) \
+                != int(bit_string[entropy_len_in_bits:], 2):
+            return None
+        return entropy_bytes
+
+    def _check_family_seed(self, family_seed, source):
+        account_indexes = range(self._address_start_index,
+                                self._address_start_index + self._addrs_to_generate)
+        for account_index, privkey, pubkey in xrp_family_seed_keys(family_seed, account_indexes):
+            if ripemd160(hashlib.sha256(pubkey).digest()) in self._known_hash160s:
+                _xrp_report_family_seed_match(family_seed, account_index, privkey, source)
+                return True
+        return False
+
+    def return_verified_password_or_false(self, mnemonic_ids_list):
+        return self._return_verified_password_or_false_cpu(mnemonic_ids_list)
+
+    def _return_verified_password_or_false_cpu(self, mnemonic_ids_list):
+        for count, mnemonic_ids in enumerate(mnemonic_ids_list, 1):
+            # The checksum is always needed here, as it is how the entropy is recovered
+            entropy = self._mnemonic_to_entropy(mnemonic_ids)
+            if entropy is None:
+                continue
+
+            if self._savevalidseeds and not self.pre_start_benchmark:
+                self.worker_out_queue.put(mnemonic_ids)
+                continue
+
+            source = "BIP39 entropy" if len(entropy) == 16 else "the last 16 bytes of the BIP39 entropy"
+            if self._check_family_seed(entropy[-16:], source):
+                return mnemonic_ids, count  # found it
+
+        return False, len(mnemonic_ids_list)
+
+    def _verify_seed(self, arg_seed_bytes, salt=None):
+        # Only reached from BIP39 passphrase recovery, which doesn't apply to this wallet type
+        raise NotImplementedError("XRP family seed wallets don't use a BIP39 passphrase")
+
+
+@register_selectable_wallet_class('Ripple Atomic Wallet (BIP32 chain code used as XRP family seed)')
+class WalletRippleAtomic(WalletRipple):
+    """Atomic Wallet's XRP derivation.
+
+    Atomic derives the standard BIP39 seed and BIP32 node m/44'/144'/0'/0/<i>, then
+    ignores that node's private key and passes its chain code as entropy to
+    ripple-keypairs' generateSeed(), which keeps the first 16 bytes as the family seed.
+    The address generation limit applies to <i> (Atomic itself only uses 0).
+    """
+
+    def _verify_seed(self, arg_seed_bytes, salt=None):
+        if salt is None:
+            salt = self._derivation_salts[0]
+
+        for current_path_index in self._path_indexes:
+            privkey_bytes = arg_seed_bytes[:32]
+            chaincode_bytes = arg_seed_bytes[32:]
+
+            for i in current_path_index:
+                if i < 2147483648:
+                    try:
+                        data_to_hmac = privkey_to_pubkey(privkey_bytes, compressed=True)
+                    except ValueError:
+                        break
+                else:
+                    data_to_hmac = b"\0" + privkey_bytes
+                child = hmac.new(chaincode_bytes, data_to_hmac + struct.pack(">I", i), hashlib.sha512).digest()
+                privkey_bytes = int_to_bytes((bytes_to_int(child[:32]) +
+                                              bytes_to_int(privkey_bytes)) % GENERATOR_ORDER, 32)
+                chaincode_bytes = child[32:]
+            else:
+                try:
+                    parent_pubkey = privkey_to_pubkey(privkey_bytes, compressed=True)
+                except ValueError:
+                    continue
+
+                for address_index in range(self._address_start_index,
+                                           self._address_start_index + self._addrs_to_generate):
+                    child = hmac.new(chaincode_bytes, parent_pubkey + struct.pack(">I", address_index),
+                                     hashlib.sha512).digest()
+                    family_seed = child[32:48]  # first 16 bytes of the child's chain code
+
+                    for account_index, privkey, pubkey in xrp_family_seed_keys(family_seed):
+                        if ripemd160(hashlib.sha256(pubkey).digest()) in self._known_hash160s:
+                            _engine.seedfoundpath = self._format_path(list(current_path_index) + [address_index])
+                            _xrp_report_family_seed_match(
+                                family_seed, account_index, privkey,
+                                "the chain code at " + _engine.seedfoundpath)
+                            if len(self._derivation_salts) > 1:
+                                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                      ": ***MATCHING SEED FOUND***, Matched with BIP39 Passphrase:",
+                                      salt.decode())
+                            return True
+        return False
+
 ############### Stacks (STX)  ###############
 
 @register_selectable_wallet_class('Stacks Standard BIP39/44')
