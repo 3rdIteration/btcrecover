@@ -2630,7 +2630,7 @@
 </tr>
 <tr>
 <td>Ethereum</td>
-<td><a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">A snapshot of a node</a> (free, but a very large download), or <a href="#generating-address-lists-from-google-bigquery">an address list from Google BigQuery</a> (which includes accounts that only have tokens)</td>
+<td><a href="#generating-address-lists-from-google-bigquery">An address list from Google BigQuery</a> (includes accounts that only have tokens), or <a href="#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">a snapshot of a node</a> (a very large download, but doesn't depend on Google). Both together is the most complete.</td>
 </tr>
 <tr>
 <td>BSC</td>
@@ -2853,28 +2853,71 @@
 <p>Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as the size of its file while running. Larger ones need much less, see <a href="#using-less-ram-with-a-filter">Using Less RAM with a Filter</a>.</p>
 <h2 id="creating-an-addressdb-from-an-ethereum-or-bsc-snapshot">Creating an AddressDB from an Ethereum or BSC Snapshot</h2>
 <p>For Ethereum, and blockchains whose nodes are based on Geth such as Binance Smart Chain (BSC), an AddressDB can be created from a snapshot of a node. This is a copy of a node's files that is provided for setting up new ones quickly, so you don't have to run a node yourself. It includes every account which has a balance of ETH (or BNB, etc), or that has ever sent a transaction.</p>
-<ol>
-<li>
-<p>Download a snapshot which was created by Geth (or BSC's version of it), as those of other software such as Reth aren't supported. <strong>Choose a pruned one if there is one,</strong> because it's smaller and old blocks aren't used. These are some places which provide them:</p>
-<ul>
-<li>Ethereum: <a href="https://ethpandaops.io/data/snapshots/">https://ethpandaops.io/data/snapshots/</a></li>
-<li>BSC: <a href="https://github.com/bnb-chain/bsc-snapshots">https://github.com/bnb-chain/bsc-snapshots</a>. You only need the file with "base" in its name.</li>
-</ul>
-</li>
-<li>
-<p>Install the required modules:</p>
+<p>This has been tested with complete snapshots of Ethereum and BSC. It should also work with other blockchains whose nodes are based on Geth.</p>
+<p><strong>1. Choose a snapshot.</strong> It must have been created by Geth (or BSC's version of it), as those of other software such as Reth aren't supported. <strong>Get a pruned one if there is one,</strong> because it's smaller and old blocks aren't used. These are some places which provide them, with their approximate sizes in December 2026. The compressed file is all that has to fit on your drive.</p>
+<table>
+<thead>
+<tr>
+<th>Blockchain</th>
+<th>Where</th>
+<th style="text-align: right;">Size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ethereum</td>
+<td><a href="https://ethpandaops.io/data/snapshots/">https://ethpandaops.io/data/snapshots/</a>, choose Mainnet and Geth</td>
+<td style="text-align: right;">0.8 to 1.2 TB</td>
+</tr>
+<tr>
+<td>BSC</td>
+<td><a href="https://github.com/bnb-chain/bsc-snapshots">https://github.com/bnb-chain/bsc-snapshots</a>, only the file with "base" in its name is needed</td>
+<td style="text-align: right;">2 TB</td>
+</tr>
+</tbody>
+</table>
+<p><strong>2. Download it.</strong> Web browsers often stall with files of this size. These commands reconnect and continue until it's complete, and you can run them again if they are stopped:</p>
+<div class="highlight"><pre><span></span><code># Linux / macOS
+until curl -L --fail -C - --speed-limit 1000 --speed-time 60 -o snapshot.tar.zst URL; do sleep 10; done
+
+# Windows PowerShell
+do { curl.exe -L --fail -C - --speed-limit 1000 --speed-time 60 -o snapshot.tar.zst URL; if ($LASTEXITCODE) { Start-Sleep 10 } } while ($LASTEXITCODE)
+</code></pre></div>
+<p>If the website has a checksum for the file, compare it before continuing.</p>
+<p><strong>3. Install the required modules:</strong></p>
 <div class="highlight"><pre><span></span><code>pip3 install numpy lz4 zstandard cramjam
 </code></pre></div>
-</li>
-<li>
-<p>Create the AddressDB. The snapshot doesn't need to be extracted.</p>
+<p><strong>4. Create the AddressDB.</strong> The snapshot doesn't need to be extracted.</p>
 <div class="highlight"><pre><span></span><code>python create-address-db.py --snapshot snapshot.tar.zst --dbfilename addresses-ETH.db
 </code></pre></div>
-</li>
-</ol>
-<p>This has to read the entire snapshot, so it takes several hours if it's on an HDD. It needs about 3 GB of RAM, and some temporary disk space, use <code>--temp-dir</code> to save this on a different drive.</p>
+<p>This needs about 3 GB of RAM, and some temporary disk space (use <code>--temp-dir</code> to save this on a different drive). The number of accounts can stay the same for an hour or more while old blocks are being read. As long as the file name which is displayed is changing, it's still working.</p>
+<table>
+<thead>
+<tr>
+<th>Snapshot</th>
+<th style="text-align: right;">Size</th>
+<th style="text-align: right;">Time (from an HDD)</th>
+<th style="text-align: right;">Accounts</th>
+<th style="text-align: right;">AddressDB</th>
+<th style="text-align: right;">Filter (RAM needed to use it)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ethereum (Dec 2026)</td>
+<td style="text-align: right;">1.27 TB</td>
+<td style="text-align: right;">2 hours 20 minutes</td>
+<td style="text-align: right;">440 million</td>
+<td style="text-align: right;">8.6 GB</td>
+<td style="text-align: right;">1.5 GB</td>
+</tr>
+</tbody>
+</table>
 <p>You can then check it using the lists for ETH and BSC in the <code>addressdb-checklists</code> folder, see <a href="#checkingvalidating-addressdbs">Checking/Validating AddressDBs</a>.</p>
-<p><strong>Accounts with only tokens aren't included,</strong> unless they have also had a balance of ETH or sent a transaction. If you have a list of these, for example <a href="#generating-address-lists-from-google-bigquery">from BigQuery</a>, you can add it by using <code>--update</code> with <code>--inputlistfile</code>.</p>
+<p><strong>Accounts with only tokens aren't included,</strong> unless they have also had a balance of ETH or sent a transaction. For Ethereum this is a lot of them, about 110 million in December 2026. To include these, get a list <a href="#generating-address-lists-from-google-bigquery">from BigQuery</a> and create the AddressDB from both:</p>
+<div class="highlight"><pre><span></span><code>python create-address-db.py --snapshot snapshot.tar.zst --inputlistfile addresses-ETH-20261224 --dbfilename addresses-ETH.db
+</code></pre></div>
+<p>You can also add a small list to an existing AddressDB by using <code>--update</code>, but that's very slow for hundreds of millions of addresses.</p>
 <p>Snapshots contain a hash of each address instead of the address itself, so each address that's checked is hashed too. This is done automatically. These AddressDBs can't be loaded by versions of BTCRecover from before this feature.</p>
 <h2 id="creating-an-addressdb-from-an-address-list">Creating an AddressDB from an Address List</h2>
 <p>An alternative way to create an addressDB is to use a list of addresses. (eg: A list of all Eth addresses from something like Google BigQuery)</p>
