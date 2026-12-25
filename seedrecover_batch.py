@@ -31,7 +31,7 @@ import os
 import shlex
 import compatibility_check, copy
 
-from btcrecover import btcrseed
+from btcrecover import btcrpass, btcrseed
 from btcrecover import success_alert
 from btcrecover.cli import print_encoded_result, print_result, print_result_notices
 from btcrecover.safe_output import escape_unprintable_characters, safe_print
@@ -288,6 +288,8 @@ if __name__ == "__main__":
 
         try:
             mnemonic_sentence, path_coin = btcrseed.main(temp_argv[1:])
+        except btcrpass.WorkerInitializationError as error:  # this would happen for the other seeds as well
+            btcrpass.exit_with_initialization_error(error)
         except Exception:  # pragma: no cover - btcrseed failures are environment dependent
             print("Generated Exception...")
             _append_progress(

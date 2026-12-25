@@ -531,7 +531,7 @@ def get_opencl_devices():
             print("Warning:", e, file=sys.stderr)
             cl_devices_avail = []
         except pyopencl.LogicError as e:
-            if "platform not found" not in str(e):
+            if "platform not found" not in str(e).lower().replace("_", " "):
                 raise  # unexpected error
             cl_devices_avail = []  # PyOpenCL loaded OK but didn't find any supported hardware
     return cl_devices_avail
@@ -1480,6 +1480,7 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
     if args.version: sys.exit(0)
 
     if args.opencl_info:
+        check_opencl()
         info = opencl_information()
         info.printfullinfo()
         exit(0)
@@ -2214,6 +2215,7 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
 
     # Parse and syntax check all of the GPU related options
     if args.enable_opencl:
+        check_opencl(args.opencl_platform)
         try:
             if(len(loaded_wallet.btcrseed_wallet._path_indexes) > 1):
                 print("=======================================================================")
@@ -4457,7 +4459,32 @@ def password_repeats_generator(password_base, min_typos = 0):
 
 
 class WorkerInitializationError(RuntimeError):
-    """An initialization failure delivered through the pool's result channel."""
+    """An initialization failure delivered through the pool's result channel, or one of the main process."""
+
+
+def exit_with_initialization_error(error):
+    """Explain a WorkerInitializationError to the user"""
+    advice = btcrecover.opencl_helpers.START_ERROR_ADVICE if args.enable_opencl else ""
+    error_exit("the search can't be started.", str(error) + advice)
+
+
+def check_opencl(platform=None):
+    """Exit with an explanation if there are no OpenCL devices
+
+    platform -- the value of --opencl-platform, if it's used
+    """
+    problem = btcrecover.opencl_helpers.find_problem(platform[0] if platform else None)
+    if problem:
+        error_exit(problem)
+
+
+@contextlib.contextmanager
+def starting_opencl():
+    """If OpenCL can't be started by the main process, this is the same error as if it happens in a worker"""
+    try:
+        yield
+    except Exception as e:
+        raise WorkerInitializationError("Failed to initialize OpenCL contexts: " + batch_check.describe(e)) from e
 
 
 def return_verified_password_or_false(passwords):
@@ -5010,7 +5037,8 @@ def main():
                 # measures OpenCL rather than the CPU dispatch fallback, and
                 # keep the real wallet pickleable for multiprocessing.
                 benchmark_wallet = pickle.loads(pickle.dumps(loaded_wallet))
-                _configure_backend_probe(benchmark_wallet, "opencl", args)
+                with starting_opencl():
+                    _configure_backend_probe(benchmark_wallet, "opencl", args)
             benchmark_wallet.pre_start_benchmark = True
 
             def _run_benchmark_batch(n):
@@ -5055,6 +5083,10 @@ def main():
                         break
                     if pre_start_limit is not None and elapsed >= pre_start_limit:
                         break
+            except Exception as e:  # (the search can handle this, and explains it if it happens for all passwords)
+                print("Warning: the pre-start benchmark has failed, so progress estimates may be less accurate ({})"
+                      .format(batch_check.describe(e)), file=sys.stderr)
+                iterations_done = 0
             finally:
                 benchmark_wallet.pre_start_benchmark = False
                 benchmark_wallet = None
@@ -5243,7 +5275,8 @@ def main():
         if main_thread_is_worker: set_process_priority_idle()  # if this thread is cpu-intensive, be nice
     else:
         if loaded_wallet.opencl_algo == 0:
-            btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet)
+            with starting_opencl():
+                btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet)
         password_found_iterator = (worker_pool.Result(result, [], True) for result in map(check_batch, password_iterator))
         set_process_priority_idle()  # this, the only thread, should be nice
 

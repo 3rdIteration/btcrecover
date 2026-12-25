@@ -105,7 +105,10 @@ def password_recovery_main(argv=None):
         btcrpass.parse_arguments(argv)
     except OSError as e:  # e.g. a file which doesn't exist
         btcrpass.error_exit(e)
-    (password_found, not_found_msg) = btcrpass.main()
+    try:
+        (password_found, not_found_msg) = btcrpass.main()
+    except btcrpass.WorkerInitializationError as e:
+        btcrpass.exit_with_initialization_error(e)
 
     if isinstance(password_found, str):
         success_alert.start_success_beep()
@@ -158,6 +161,8 @@ def seed_recovery_main(argv=None):
         mnemonic_sentence, path_coin = btcrseed.main(argv)
     except FileNotFoundError as e:
         btcrpass.error_exit(e)
+    except btcrpass.WorkerInitializationError as e:
+        btcrpass.exit_with_initialization_error(e)
 
     if mnemonic_sentence:
         success_alert.start_success_beep()

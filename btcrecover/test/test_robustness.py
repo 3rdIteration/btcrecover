@@ -25,6 +25,7 @@ like Windows does it by default (code page 1252).
 
 import contextlib
 import io
+import json
 import multiprocessing
 import os
 import pickle
@@ -1000,6 +1001,124 @@ class TestWorkers(RobustnessTest):
                 for threads in ("1", "2"))):
             self.assertIn("--dynamic-passwords-count is ignored", process.stdout)
             self.assertIn("Password found: 'correct'", process.stdout)
+
+
+class TestOpenCLStart(RobustnessTest):
+    """If OpenCL can't be started, there's an explanation instead of a traceback"""
+
+    # This is executed at the start of every process, also of the workers
+    SITECUSTOMIZE = """
+import sys
+def fail(*args, **kwds):
+    raise error
+if "{problem}" == "not installed":
+    sys.modules["pyopencl"] = None
+else:
+    import pyopencl
+    if "{problem}" == "no driver":
+        error = pyopencl.LogicError("clGetPlatformIDs failed: PLATFORM_NOT_FOUND_KHR")
+        pyopencl.get_platforms = fail
+    elif "{problem}" == "no platforms":
+        pyopencl.get_platforms = lambda: []
+    elif "{problem}" == "broken driver":
+        error = pyopencl.RuntimeError("CommandQueue failed: OUT_OF_HOST_MEMORY")
+        pyopencl.CommandQueue = fail
+    elif "{problem}" == "nothing works":
+        error = pyopencl.RuntimeError("clEnqueueNDRangeKernel failed: OUT_OF_RESOURCES")
+        pyopencl.enqueue_nd_range_kernel = fail
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.platform = None
+        if "installed" not in self.id():
+            try:
+                import pyopencl  # noqa: F401
+            except ImportError:
+                self.skipTest("requires PyOpenCL")
+        if "driver_is_broken" in self.id() or "wrong_platform" in self.id():
+            platforms = opencl_platforms()
+            if not platforms:
+                self.skipTest("requires OpenCL")
+            self.platform = str(platforms[0][0])
+        passwords = self.write("passwords.txt", "wrong\ncorrect\n")
+        self.password_arguments = (
+            "--dsw", "--no-progress", *wallet_generators.multibit("correct").arguments(self.folder),
+            "--passwordlist", passwords)
+        self.seed_arguments = (
+            "--dsw", "--wallet-type", "bip39", "--addrs", "1AiAYaVJ7SCkDeNqgFz7UDecycgzb6LoT3", "--addr-limit", "1",
+            "--typos", "1", "--no-progress", "--language", "en")
+        self.seed = "certain come keen collect slab gauge photo inside mechanic deny leader drop"
+
+    def start(self, problem, script, *arguments):
+        """Return a function which runs a program on a computer with this problem, to be passed to run_all()"""
+        folder = self.path(problem)
+        os.makedirs(folder, exist_ok=True)
+        self.write(os.path.join(folder, "sitecustomize.py"), self.SITECUSTOMIZE.replace("{problem}", problem))
+        if self.platform and "--opencl-platform" not in arguments:
+            arguments += "--opencl-platform", self.platform
+        return self.program(script, *arguments, PYTHONPATH=folder)
+
+    def check(self, message, *programs):
+        for process in self.run_all(*programs):
+            self.assertIn("Error: " + message, process.stderr)
+            self.assertEqual(process.returncode, 1)
+            self.assertNotIn("found:", process.stdout)
+
+    def check_missing(self, problem, message):
+        self.check(
+            message,
+            self.start(problem, "btcrecover.py", *self.password_arguments, "--enable-opencl"),
+            self.start(problem, "btcrecover.py", *self.password_arguments, "--enable-opencl", "--opencl-platform", "0"),
+            self.start(problem, "btcrecover.py", "--opencl-info"),
+            self.start(problem, "seedrecover.py", *self.seed_arguments, "--mnemonic", self.seed, "--enable-opencl"),
+            self.start(problem, "seedrecover.py", "--opencl-info"))
+        process, = self.run_all(self.start(problem, "btcrecover.py", *self.password_arguments))
+        self.assertIn("Password found: 'correct'", process.stdout)
+
+    def test_not_installed(self):
+        self.check_missing("not installed", "PyOpenCL can't be loaded")
+
+    def test_no_driver(self):
+        self.check_missing("no driver", "no OpenCL devices were found (clGetPlatformIDs failed")
+        self.check("no supported GPUs found", self.start("no driver", "btcrecover.py", "--list-gpus"))
+
+    def test_no_platforms(self):
+        self.check_missing("no platforms", "no OpenCL devices were found.")
+
+    def test_wrong_platform(self):
+        self.check(
+            "there is no OpenCL platform 99, only: 0 (",
+            self.start("", "btcrecover.py", *self.password_arguments, "--enable-opencl", "--opencl-platform", "99"),
+            self.start("", "seedrecover.py", *self.seed_arguments, "--mnemonic", self.seed, "--enable-opencl",
+                       "--opencl-platform", "99"))
+
+    def test_driver_is_broken(self):
+        seeds = self.write("seeds.txt", self.seed + "\n" + self.seed + "\n")
+        password_search = "btcrecover.py", *self.password_arguments, "--enable-opencl"
+        seed_search = "seedrecover.py", *self.seed_arguments, "--mnemonic", self.seed, "--enable-opencl"
+        self.check(
+            "the search can't be started.",
+            self.start("broken driver", *password_search, "--threads", "1"),  # (this fails in the benchmark)
+            self.start("broken driver", *password_search, "--threads", "1", "--skip-pre-start"),
+            self.start("broken driver", *password_search, "--threads", "2", "--skip-pre-start"),
+            self.start("broken driver", *seed_search, "--threads", "1", "--skip-pre-start"),
+            self.start("broken driver", *seed_search, "--threads", "2", "--skip-pre-start"),
+            self.start("broken driver", "seedrecover_batch.py", *self.seed_arguments, "--batch-file", seeds,
+                       "--enable-opencl", "--threads", "1"))
+        for process in self.run_all(
+                self.start("broken driver", *password_search, "--threads", "1", "--json"),
+                self.start("broken driver", *seed_search, "--threads", "1", "--json")):
+            result = json.loads(process.stdout)
+            self.assertEqual(result["status"], "error")
+            self.assertIn("OUT_OF_HOST_MEMORY", result["message"])
+
+    def test_driver_is_broken_during_the_benchmark(self):
+        """The search itself can do without the GPU"""
+        process, = self.run_all(self.start(
+            "nothing works", "btcrecover.py", *self.password_arguments, "--enable-opencl", "--threads", "1"))
+        self.assertIn("the pre-start benchmark has failed", process.stderr)
+        self.assertIn("Password found: 'correct'", process.stdout)
 
 
 class TestValidSeeds(RobustnessTest):

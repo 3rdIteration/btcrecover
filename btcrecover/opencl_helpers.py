@@ -22,9 +22,53 @@ try:
     from lib.opencl_brute.opencl_information import opencl_information
     import pyopencl
 except:
-    pass
+    pyopencl = None
 
 import btcrecover.btcrpass
+
+
+def _get_devices(platform):
+    """Return the devices of a platform, or an empty list if its driver doesn't work"""
+    try:
+        return platform.get_devices()
+    except pyopencl.Error:
+        return []
+
+
+def find_problem(platform_num=None):
+    """Explain why OpenCL can't be used
+
+    platform_num -- a platform chosen by the user, or None if any of them will do
+    Returns None if there are OpenCL devices.
+    """
+    if pyopencl is None:
+        return ("PyOpenCL can't be loaded, see the installation guide at "
+                "https://btcrecover.readthedocs.io/en/latest/GPU_Acceleration/")
+    try:
+        platforms = [(platform.name, _get_devices(platform)) for platform in pyopencl.get_platforms()]
+    except pyopencl.Error as e:  # (without any drivers, this is an error instead of an empty list)
+        platforms = []
+        reason = " ({})".format(e)
+    else:
+        reason = ""
+    if not any(devices for _, devices in platforms):
+        return "no OpenCL devices were found{}. Is the driver of the graphics card installed?".format(reason)
+    if platform_num is not None:
+        if not 0 <= platform_num < len(platforms):
+            return "there is no OpenCL platform {}, only: {}".format(
+                platform_num, ", ".join("{} ({})".format(i, name) for i, (name, _) in enumerate(platforms)))
+        name, devices = platforms[platform_num]
+        if not devices:
+            return "the OpenCL platform {} ({}) has no devices".format(platform_num, name)
+    return None
+
+
+START_ERROR_ADVICE = """
+This is usually a problem with the driver of the graphics card, or with its memory. You could:
+ - restart the computer, or update the driver
+ - close other programs which use the graphics card
+ - choose another device with --opencl-platform and --opencl-devices (--opencl-info lists them)
+ - leave out --enable-opencl, so that the CPU can be used instead"""
 
 
 def _has_amd_unified_memory_gpu(platform_num):
@@ -47,7 +91,7 @@ def auto_select_opencl_platform(loaded_wallet):
     best_score_sofar = -1
     best_platform = None
     for i, platformNum in enumerate(pyopencl.get_platforms()):
-        for device in platformNum.get_devices():
+        for device in _get_devices(platformNum):
             cur_score = 0
             if device.type & pyopencl.device_type.ACCELERATOR:  # always best
                 if (

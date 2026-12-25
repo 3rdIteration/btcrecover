@@ -129,6 +129,8 @@ def recover_password(
         with _maybe_quiet(quiet):
             btcrpass.parse_arguments(_strip_json_flag(argv))
             password_found, not_found_msg = btcrpass.main()
+    except btcrpass.WorkerInitializationError as e:  # e.g. OpenCL can't be started
+        return PasswordRecoveryResult(STATUS_ERROR, False, message=str(e))
     except SystemExit as e:
         # argparse (bad/--help args) and a few hard-stops call sys.exit(); at a
         # library boundary that should be a structured error, not a process kill.
@@ -159,12 +161,14 @@ def recover_seed(argv: Sequence[str], quiet: bool = True) -> SeedRecoveryResult:
 
     *argv* is the same argument list the ``seedrecover`` CLI accepts.
     """
-    from btcrecover import btcrseed
+    from btcrecover import btcrpass, btcrseed
 
     try:
         with _maybe_quiet(quiet):
             btcrseed.register_autodetecting_wallets()
             mnemonic_sentence, path_coin = btcrseed.main(_strip_json_flag(argv))
+    except btcrpass.WorkerInitializationError as e:
+        return SeedRecoveryResult(STATUS_ERROR, False, message=str(e))
     except SystemExit as e:
         return SeedRecoveryResult(
             STATUS_ERROR, False, message="exited with status {}".format(e.code)
@@ -179,7 +183,6 @@ def recover_seed(argv: Sequence[str], quiet: bool = True) -> SeedRecoveryResult:
         )
     if mnemonic_sentence is None:
         # An error occurred or Ctrl-C was pressed inside btcrseed.main().
-        from btcrecover import btcrpass
         return SeedRecoveryResult(
             STATUS_INTERRUPTED, False,
             message="\n".join(btcrpass.result_notices) or None,

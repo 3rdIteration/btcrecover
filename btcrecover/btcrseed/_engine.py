@@ -79,12 +79,10 @@ from btcrecover.crypto_backends import (
 )
 
 # Import optional modules
-module_opencl_available = False
 try:
     from lib.opencl_brute import opencl
     from lib.opencl_brute.opencl_information import opencl_information
     import pyopencl
-    module_opencl_available = True
 except:
     pass
 
@@ -720,6 +718,7 @@ def main(argv):
         if args.version: sys.exit(0)
 
         if args.opencl_info:
+            btcrpass.check_opencl()
             info = opencl_information()
             info.printfullinfo()
             exit(0)
@@ -1114,8 +1113,7 @@ def main(argv):
         loaded_wallet.opencl_context_pbkdf2_sha512 = -1
         # Parse and syntax check all of the GPU related options
         if args.enable_opencl:
-            if not module_opencl_available:
-                exit("\nERROR: Cannot Load pyOpenCL, see the installation guide at https://btcrecover.readthedocs.io/en/latest/GPU_Acceleration/")
+            btcrpass.check_opencl(args.opencl_platform)
 
             if not hasattr(loaded_wallet, "_return_verified_password_or_false_opencl"):
                 btcrpass.error_exit("Wallet Type: " + loaded_wallet.__class__.__name__ + " does not support OpenCL acceleration")
