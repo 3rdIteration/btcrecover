@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from btcrecover import btcrpass, opencl_helpers
+from btcrecover import btcrpass, opencl_helpers, worker_pool
 
 
 class _CpuWallet:
@@ -59,8 +59,8 @@ class TestWorkerInitialization(unittest.TestCase):
                 (False, 1),
             )
 
-    def test_main_terminates_pool_after_initialization_error(self):
-        error = btcrpass.WorkerInitializationError("GPU unavailable")
+    def test_main_closes_pool_after_initialization_error(self):
+        error = worker_pool.InitializationError("GPU unavailable")
 
         def failed_results():
             raise error
@@ -69,11 +69,10 @@ class TestWorkerInitialization(unittest.TestCase):
         for save_seeds in (False, True):
             with self.subTest(save_seeds=save_seeds), \
                     mock.patch.object(btcrpass, "loaded_wallet", None), \
-                    mock.patch.object(btcrpass.multiprocessing, "Queue") as create_queue, \
-                    mock.patch.object(btcrpass.multiprocessing, "Process") as create_writer, \
-                    mock.patch.object(btcrpass.multiprocessing, "Pool") as create_pool:
+                    mock.patch.object(worker_pool, "WorkerPool") as create_pool:
                 wallet = _CpuWallet()
                 wallet._savevalidseeds = save_seeds
+                wallet._seedfilecount = 10
                 btcrpass.parse_arguments(
                     ["--performance", "--backend", "cpu", "--threads", "2",
                      "--skip-pre-start", "--no-progress", "--no-dupchecks",
@@ -82,21 +81,12 @@ class TestWorkerInitialization(unittest.TestCase):
                 )
                 pool = create_pool.return_value
                 pool.imap.return_value = failed_results()
+                pool.match = None
                 with self.assertRaisesRegex(
                     btcrpass.WorkerInitializationError, "GPU unavailable"
                 ):
                     btcrpass.main()
-                pool.terminate.assert_called_once_with()
-                pool.join.assert_called_once_with()
-                pool.close.assert_not_called()
-                create_queue.return_value.close.assert_called_once_with()
-                if save_seeds:
-                    writer = create_writer.return_value
-                    writer.start.assert_called_once_with()
-                    writer.terminate.assert_called_once_with()
-                    writer.join.assert_called_once_with()
-                else:
-                    create_writer.assert_not_called()
+                pool.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

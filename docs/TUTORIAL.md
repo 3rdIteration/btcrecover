@@ -134,6 +134,8 @@ If you didn't have the autosave feature enabled, you can still manually start te
 
 If there is an error while a password is checked, *btcrecover* skips just this one password and continues. With a GPU, it first tries smaller batches, and then the CPU. The passwords which had to be skipped are displayed, and they are saved to the file `unchecked_passwords.txt` (unless `--disable-save-possible-passwords` is used), which you can use as a passwordlist to try them again. If the search ends without finding the password, the final message tells you whether all of the passwords have been checked.
 
+The same happens to a password which makes one of the worker processes crash. If a worker process ends for a different reason (e.g. because Linux needs its memory, or because of an error in a GPU driver), *btcrecover* starts new ones and repeats what they were doing, so no passwords are missed. If there isn't enough memory to start all of the worker processes, it continues with fewer of them.
+
 If none of the passwords can be checked, the search ends with an explanation, because then there is a different problem.
 
 

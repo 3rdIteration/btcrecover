@@ -25,25 +25,34 @@ like Windows does it by default (code page 1252).
 
 import contextlib
 import io
+import multiprocessing
 import os
 import pickle
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import types
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
-from btcrecover import btcrpass, btcrseed, safe_output, text_files
+from btcrecover import btcrpass, btcrseed, safe_output, text_files, worker_pool
 from btcrecover.btcrpass import _engine, batch_check, password_count, wallet_dump
 from btcrecover.test import wallet_generators
 from btcrecover.test.test_cli_usage import REPO, can_load_protobuf
-from btcrecover.test.test_opencl_hashes import opencl_platforms
-from lib import progressbar
 
 UNUSUAL_PASSWORD = "пароль-密码"  # not in code page 1252
 JAPANESE_MNEMONIC = wallet_generators.bip39_mnemonic(bytes(range(16)), "ja")
+
+
+def opencl_platforms():
+    # (importing this module checks all of the GPUs, which only a few of the tests need)
+    from btcrecover.test.test_opencl_hashes import opencl_platforms
+    return opencl_platforms()
 
 
 class RobustnessTest(unittest.TestCase):
@@ -216,6 +225,8 @@ class TestFoundResults(RobustnessTest):
     def test_broken_output(self):
         """The password is also found if there's nothing left to display the progress, or anything else, on"""
         wallet = wallet_generators.metamask("correct", iterations=3).load(self.folder, btcrpass.WalletMetamask)
+        # (not at the start of this file, because this module saves the current stderr when it's imported first)
+        from lib import progressbar
         real_update = progressbar.ProgressBar.update
 
         def broken_update(progress, value=None):
@@ -544,7 +555,7 @@ class TestBadPasswords(RobustnessTest):
 
         with mock.patch("time.sleep") as sleep:
             result = batch_check.check(Wallet(), ["a", "b", "c"])
-        self.assertEqual(result, (False, 3, (), ()))
+        self.assertEqual(result[:3], (False, 3, ()))
         self.assertEqual(sleep.call_count, 2)
 
     def test_wallet_which_exits(self):
@@ -559,7 +570,7 @@ class TestBadPasswords(RobustnessTest):
         wallet = FakeGpuWallet()
         with self.captured() as output:
             result = batch_check.check(wallet, ["p%d" % i for i in range(1000)] + ["correct"])
-        self.assertEqual(result, ("correct", 1001, (), ()))
+        self.assertEqual(result[:3], ("correct", 1001, ()))
         self.assertTrue(all(uses_gpu for uses_gpu, _ in wallet.calls))
         self.assertIn("OUT_OF_RESOURCES", output.getvalue())
         self.assertFalse(isinstance(wallet.opencl_algo, int))
@@ -572,7 +583,7 @@ class TestBadPasswords(RobustnessTest):
             passwords[bad] = "p#"
             with self.captured():
                 result = batch_check.check(wallet, passwords)
-                self.assertEqual(result, (False, 32768, (), ()))
+                self.assertEqual(result[:3], (False, 32768, ()))
                 by_cpu = sum(count for uses_gpu, count in wallet.calls if not uses_gpu)
                 self.assertLessEqual(by_cpu, 16)
                 passwords[bad] = "p!"  # even the CPU can't do this one
@@ -649,6 +660,406 @@ class TestBadPasswords(RobustnessTest):
         self.assertIn("INCOMPLETE\t" + wallet_generators.MNEMONIC, self.read("seeds.txt.progress"))
         self.assertIn("1 seed(s) couldn't be checked", batch.output)
         self.assertIn('"unchecked": 1', json_result.stdout)
+
+
+def press_ctrl_c():
+    if sys.platform == "win32":
+        signal.raise_signal(signal.SIGINT)
+    else:
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+
+class CrashingWallet(FakeWallet):
+    """A wallet which can make its process crash. This is copied to the worker processes, so it uses files to
+    remember things, and to log which passwords have been checked."""
+
+    batch_size = 10
+
+    def __init__(self, folder, crash_at_start=0):
+        super().__init__()
+        self.folder = folder
+        self.crash_at_start = crash_at_start
+        self.main_process = os.getpid()
+
+    def __setstate__(self, state):
+        self.__dict__ = state
+        for i in range(self.crash_at_start):
+            if self.is_first_time("start%d" % i):
+                os._exit(77)
+
+    def is_first_time(self, name):
+        try:
+            os.close(os.open(os.path.join(self.folder, name), os.O_CREAT | os.O_EXCL))
+            return True
+        except FileExistsError:
+            return False
+
+    def return_verified_password_or_false(self, passwords):
+        result = super().return_verified_password_or_false(passwords)
+        with open(os.path.join(self.folder, "checked%d.txt" % os.getpid()), "a") as log:
+            log.write("\n".join(passwords[:result[1]]) + "\n")
+        return result
+
+    def verify(self, password, uses_gpu, batch_size):
+        kind = password.split("-")[0]
+        if kind == "crash" or kind == "once" and self.is_first_time(password):
+            assert os.getpid() != self.main_process
+            os._exit(78)
+        elif kind == "hang":
+            time.sleep(1000)
+        elif kind == "slow":
+            time.sleep(0.02)
+        super().verify(password, uses_gpu, batch_size)
+
+
+class BlockedAtStartWallet(CrashingWallet):
+    """The first of the new processes never finish reading their arguments"""
+
+    def __init__(self, folder, blocked_count):
+        super().__init__(folder)
+        self.blocked_count = blocked_count
+        self.unread = b"x" * 1000000  # more than what fits into the pipe for the arguments
+
+    def __reduce__(self):
+        # (the last item is only read after the function has returned)
+        return load_blocked_wallet, (self.folder, self.blocked_count), self.__dict__
+
+
+def load_blocked_wallet(folder, blocked_count):
+    wallet = CrashingWallet(folder)
+    for i in range(blocked_count):
+        if wallet.is_first_time("blocked%d_%d" % (blocked_count, i)):
+            time.sleep(30)
+            os._exit(0)
+    return wallet
+
+
+class TestWorkers(RobustnessTest):
+    """If a worker process dies, the search must not hang, and no passwords may be missed"""
+
+    def setUp(self):
+        super().setUp()
+        # (walletfinder.py replaces this when it's imported, which run-all-tests.py does)
+        previous_handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, previous_handler)
+        if sys.platform != "win32" and "start" in self.id():
+            # Wallets which crash at the start only work if they are copied to the new processes
+            context = multiprocessing.get_context("spawn")
+            patch = mock.patch.object(multiprocessing, "get_context", lambda method=None: context)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def search(self, passwords, wallet=None, threads=3, extra=()):
+        self.wallet = wallet or CrashingWallet(self.folder)
+        with self.captured() as output:
+            btcrpass.parse_arguments(
+                ["--passwordlist", "__funccall", "--threads", str(threads), "--skip-pre-start", "--no-progress",
+                 "--backend", "cpu", "--disable-save-possible-passwords", *extra],
+                wallet=self.wallet, passwordlist=io.StringIO("\n".join(passwords) + "\n"),
+                disable_security_warning_param=True)
+            self.start_time = time.monotonic()
+            result = btcrpass.main()
+        if not isinstance(wallet, BlockedAtStartWallet):
+            self.assertEqual(multiprocessing.active_children(), [])
+        return result, output.getvalue()
+
+    def checked(self):
+        """Return the passwords which have been checked"""
+        return {password for name in os.listdir(self.folder) if name.startswith("checked")
+                for password in self.read(name).splitlines()}
+
+    @staticmethod
+    def passwords(count, **replaced):
+        """Return a list of passwords, with some of them replaced: name_position=..."""
+        passwords = ["p%d" % i for i in range(count)]
+        for name, position in replaced.items():
+            passwords[position] = name.replace("_", "-")
+        return passwords
+
+    def test_without_crashes(self):
+        passwords = self.passwords(1000)
+        (found, message), output = self.search(passwords)
+        self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+        self.assertEqual(self.checked(), set(passwords))
+        (found, _), output = self.search(self.passwords(1000, correct=777))
+        self.assertEqual(found, "correct")
+
+    def test_crash(self):
+        """This happens if e.g. a GPU driver crashes"""
+        passwords = self.passwords(500, once_1=55, once_2=256, once_3=499)
+        (found, message), output = self.search(passwords)
+        self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+        self.assertEqual(self.checked(), set(passwords))
+        self.assertIn("a worker process has crashed (exit code 78)", output)
+
+        (found, _), output = self.search(self.passwords(500, once_4=0, once_5=480, correct=481))
+        self.assertEqual(found, "correct")
+
+    def test_password_which_always_crashes(self):
+        passwords = self.passwords(500, crash_1=55, crash_2=57, correct=350)
+        (found, _), output = self.search(passwords)
+        self.assertEqual(found, "correct")
+
+        passwords = self.passwords(500, crash_1=55, crash_2=57)
+        (found, message), output = self.search(passwords)
+        self.assertIs(found, False)
+        self.assertIn("2 password(s) couldn't be checked because of an error (e.g. it crashes the worker process",
+                      message)
+        self.assertIn("password #56 can't be checked", output)
+        self.assertIn("password #58 can't be checked", output)
+        self.assertEqual(set(passwords) - self.checked(), {"crash-1", "crash-2"})
+
+    def test_everything_crashes(self):
+        with mock.patch.object(worker_pool, "MAX_USELESS_RESTARTS", 3):
+            (found, message), output = self.search(self.passwords(100)[:50] + ["crash-%d" % i for i in range(100)])
+        self.assertIsNone(found)
+        self.assertIsNone(message)
+        self.assertRegex(output, "Interrupted after finishing password # 50")
+        self.assertIn("The worker processes keep crashing (exit code 78)", output)
+        self.assertLessEqual({"p%d" % i for i in range(50)}, self.checked())
+
+    def test_killed_at_random(self):
+        """Linux does this to free some memory. The process could be waiting or using a pipe at this moment."""
+        passwords = ["slow-%d" % i for i in range(1500)]
+        kills = []
+
+        def kill():
+            while len(kills) < 3 and not finished.wait(1.7):
+                children = multiprocessing.active_children()
+                if children:
+                    children[len(kills) % len(children)].kill()
+                    kills.append(1)
+        finished = threading.Event()
+        killer = threading.Thread(target=kill)
+        killer.start()
+        (found, message), output = self.search(passwords, threads=4)
+        finished.set()
+        killer.join()
+        self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+        self.assertEqual(self.checked(), set(passwords))
+        self.assertGreaterEqual(len(kills), 2)
+        self.assertIn("a worker process has crashed", output)
+        self.assertIn("done again by 3 new workers", output)  # after the second one, because this was soon after it
+
+    def test_some_workers_cannot_start(self):
+        """This happens if there isn't enough memory for all of them"""
+        passwords = self.passwords(500)
+        (found, message), output = self.search(passwords, CrashingWallet(self.folder, crash_at_start=2), threads=4)
+        self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+        self.assertEqual(self.checked(), set(passwords))
+        self.assertIn("2 of 4 worker processes couldn't be started (exit code 77)", output)
+
+    def test_no_worker_can_start(self):
+        for wallet, start in (
+            (CrashingWallet(self.folder, crash_at_start=100), multiprocessing.get_context().Process.start),
+            (CrashingWallet(self.folder), mock.Mock(side_effect=OSError("not enough memory"))),
+        ):
+            with mock.patch.object(multiprocessing.get_context().Process, "start", start):
+                (found, _), output = self.search(self.passwords(300, correct=299), wallet, threads=8)
+            self.assertEqual(found, "correct")
+            self.assertLessEqual(set(self.passwords(299)), self.checked())
+            self.assertIn("The search continues in just one process", output)
+            self.assertLess(len(os.listdir(self.folder)), 40)  # it didn't try it endlessly
+
+    def test_process_which_is_blocked_while_it_starts(self):
+        """With little memory, this can happen on Windows. The other workers must not wait for it."""
+        passwords = self.passwords(300)
+        with mock.patch.object(worker_pool, "EXIT_TIMEOUT", 1):
+            (found, message), output = self.search(passwords, BlockedAtStartWallet(self.folder, 1), threads=3)
+            self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+            self.assertEqual(self.checked(), set(passwords))
+
+            # If all of them are blocked, the search continues without them after a while
+            with mock.patch.object(worker_pool, "START_TIMEOUT", 6):
+                (found, _), output = self.search(self.passwords(300, correct=299),
+                                                 BlockedAtStartWallet(self.folder, 100), threads=2)
+        self.assertEqual(found, "correct")
+        self.assertIn("can't be started (they are blocked)", output)
+
+    def test_blocked_worker(self):
+        """A password which has been found must be reported even if a worker is blocked"""
+        passwords = self.passwords(500, hang=5, correct=200)
+        with mock.patch.object(worker_pool, "MATCH_TIMEOUT", 2):
+            (found, _), output = self.search(passwords)
+        self.assertEqual(found, "correct")
+        # The user can also end it
+        timer = threading.Timer(5, press_ctrl_c)
+        timer.start()
+        (found, _), output = self.search(passwords)
+        timer.cancel()
+        self.assertEqual(found, "correct")
+        self.assertLess(time.monotonic() - self.start_time, 30)
+
+    def test_interruption(self):
+        """Ctrl-C must also work while all of the workers are busy"""
+        timer = threading.Timer(5, press_ctrl_c)
+        timer.start()
+        (found, message), output = self.search(self.passwords(500, hang_1=105, hang_2=205, hang_3=305))
+        self.assertLess(time.monotonic() - self.start_time, 30)
+        self.assertEqual((found, message), (None, None))
+        self.assertIn("Interrupted after finishing password # 100", output)
+
+    def test_interruption_which_is_ignored(self):
+        """Another program which uses btcrecover can have its own handler for Ctrl-C"""
+        passwords = ["slow-%d" % i for i in range(400)]
+        pressed = []
+        previous_handler = signal.signal(signal.SIGINT, lambda *_: pressed.append(1))
+        self.addCleanup(signal.signal, signal.SIGINT, previous_handler)
+        timer = threading.Timer(3, press_ctrl_c)
+        timer.start()
+        (found, message), output = self.search(passwords, threads=2)
+        self.assertEqual(pressed, [1])
+        self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+        self.assertEqual(self.checked(), set(passwords))
+        self.assertNotIn("worker process", output)
+
+    def test_interruption_which_was_lost(self):
+        """Python can raise the KeyboardInterrupt in a place where exceptions are ignored"""
+        pool = worker_pool.WorkerPool(2, len, None, print, ())
+        self.addCleanup(pool.close)
+        with mock.patch("multiprocessing.connection.wait", side_effect=InterruptedError), \
+                mock.patch.object(pool._generation.result_reader, "poll", return_value=False):
+            with self.assertRaises(KeyboardInterrupt):
+                pool._generation.receive()
+
+    def test_connection_which_fails(self):
+        passwords = self.passwords(500)
+        receive = worker_pool._Generation.receive
+        calls = []
+
+        def broken_receive(generation, timeout=None):
+            calls.append(1)
+            if len(calls) == 20:
+                generation.connection_error = OSError("invalid handle")
+                return None
+            return receive(generation, timeout)
+        with mock.patch.object(worker_pool._Generation, "receive", broken_receive):
+            (found, message), output = self.search(passwords)
+        self.assertEqual((found, message), (False, btcrpass.searchfailedtext))
+        self.assertEqual(self.checked(), set(passwords))
+        self.assertIn("the connection to it has failed: invalid handle", output)
+
+    def test_errors_of_the_generator(self):
+        """These are raised after everything before them has been checked"""
+        for error in ValueError("bad"), MemoryError(), SystemExit("exiting"):
+            def tasks():
+                for i in range(50):
+                    yield ["p%d" % i]
+                raise error
+            pool = worker_pool.WorkerPool(2, len, None, print, ())
+            results = []
+            with self.assertRaises(type(error)):
+                results.extend(pool.imap(tasks()))
+            pool.close()
+            results = []
+            pool = worker_pool.WorkerPool(2, len, None, print, ())
+            with self.assertRaises(type(error)):
+                for result in pool.imap(tasks()):
+                    results.append(result.value)
+            pool.close()
+            self.assertEqual(results, [1] * 50)
+
+    def test_task_which_cannot_be_pickled(self):
+        pool = worker_pool.WorkerPool(2, len, None, print, ())
+        results = pool.imap([["a", "b"], [lambda: 0], ["c"]])
+        self.assertEqual(next(results).value, 2)
+        with self.assertRaisesRegex(Exception, "pickle"):
+            next(results)
+        pool.close()
+
+    def test_gpu_after_a_crash(self):
+        """If the GPU can't be used after a crash, the CPU continues"""
+        self.addCleanup(setattr, _engine, "loaded_wallet", None)
+        for is_replacement in False, True:
+            wallet = FakeWallet()
+            wallet.opencl_algo = 0
+            wallet.opencl_devices = [0]
+            _engine.loaded_wallet = None
+            process = types.SimpleNamespace(name="SpawnProcess-1")
+            with mock.patch("btcrecover.opencl_helpers.init_opencl_contexts", side_effect=RuntimeError("no memory")), \
+                    mock.patch("multiprocessing.current_process", return_value=process), \
+                    mock.patch.object(_engine, "set_process_priority_idle"), mock.patch("signal.signal"), \
+                    mock.patch.object(safe_output, "ignore_output_errors"), self.captured() as output:
+                if is_replacement:
+                    btcrpass.start_worker(wallet, str, True)
+                    self.assertEqual(btcrpass.check_batch(["a"])[:2], (False, 1))
+                    self.assertIn("the GPU can't be used any longer", output.getvalue())
+                else:
+                    with self.assertRaisesRegex(btcrpass.WorkerInitializationError, "no memory"):
+                        btcrpass.start_worker(wallet, str, False)
+            _engine._worker_initialization_error = None
+
+    def test_dynamic_count(self):
+        """This hidden option can only work if processes are forked, but it must not prevent a search"""
+        passwords = self.write("passwords.txt", "".join("p%d\n" % i for i in range(20000)) + "correct\n")
+        wallet = wallet_generators.metamask("correct", iterations=3).arguments(self.folder)
+        for process in self.run_all(*(self.btcrecover(
+                *wallet, "--passwordlist", passwords, "--dynamic-passwords-count", "--threads", threads)
+                for threads in ("1", "2"))):
+            self.assertIn("Password found: 'correct'", process.stdout)
+
+
+class TestValidSeeds(RobustnessTest):
+    """--savevalidseeds waited forever if there were fewer than 10 seeds, and it didn't work with one thread"""
+
+    def test_program(self):
+        seeds = [wallet_generators.bip39_mnemonic(bytes([i] * 16)) for i in range(7)]
+        wrong = [seed.rsplit(" ", 1)[0] + " zoo" for seed in seeds]
+        seedlist = self.write("list.txt", "\n".join(sum(map(list, zip(seeds, wrong)), [])))
+        japanese = [wallet_generators.bip39_mnemonic(bytes([i] * 16), "ja") for i in range(3)]
+        japanese_list = self.write("japanese.txt", "\n".join(japanese))
+        arguments = ["--no-gui", "--no-pause", "--wallet-type", "bip39", "--mnemonic-length", "12", "--skip-pre-start",
+                     "--savevalidseeds-filesize", "3"]
+        programs = [
+            self.program("seedrecover.py", *arguments, "--language", language, "--seedlist", name, "--threads", threads,
+                         "--savevalidseeds", self.path(prefix), current_folder=REPO)
+            for language, name, threads, prefix in (
+                ("en", seedlist, "1", "saved1"), ("en", seedlist, "2", "saved2"),
+                ("ja", japanese_list, "1", "japanese"))]
+        for process in self.run_all(*programs):
+            self.assertIn("seeds with a valid checksum", process.output)
+            self.assertEqual(process.returncode, 0)
+        valid = seeds + list(filter(self.is_valid, wrong))
+        for name in "saved1", "saved2":
+            saved = [self.read("{}_000{}.txt".format(name, i)).splitlines() for i in range((len(valid) + 2) // 3)]
+            self.assertEqual({len(lines) for lines in saved[:-1]}, {3})
+            self.assertEqual(sorted(sum(saved, [])), sorted(valid))
+        self.assertEqual(self.read("japanese_0000.txt").split("\n"), japanese + [""])
+
+    @staticmethod
+    def is_valid(seed):
+        words = wallet_generators.bip39_word_list("en")
+        bits = "".join("{:011b}".format(words.index(word)) for word in seed.split())
+        entropy = int(bits[:128], 2).to_bytes(16, "big")
+        return "{:08b}".format(wallet_generators.sha256(entropy)[0])[:4] == bits[128:]
+
+    def test_errors(self):
+        """The seeds which couldn't be saved must be tried again if the search is continued"""
+        seeds = [tuple(wallet_generators.bip39_mnemonic(bytes([i] * 16)).split()) for i in range(6)]
+
+        class Wallet(FakeWallet):
+            _savevalidseeds = self.path("saved")
+            _seedfilecount = 100
+            batch_size = 2
+
+            def return_verified_password_or_false(self, passwords):
+                for seed in passwords:
+                    btcrpass.save_valid_seed(seed)
+                return False, len(passwords)
+
+        write = btcrpass.ValidSeedsWriter.write
+        calls = []
+
+        def broken_write(writer, items):
+            calls.append(1)
+            if len(calls) == 3:
+                raise OSError("disk full")
+            write(writer, items)
+        with mock.patch.object(btcrpass.ValidSeedsWriter, "write", broken_write):
+            (found, _), output = self.search([], [" ".join(seed) for seed in seeds], Wallet())
+        self.assertIsNone(found)
+        self.assertIn("disk full", output)
+        self.assertIn("Interrupted after finishing password # 4", output)
 
 
 class TestWildcards(RobustnessTest):

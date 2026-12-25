@@ -65,6 +65,7 @@ class BatchResult(typing.NamedTuple):
     count: int         # how many passwords have been checked (up to the correct one)
     unchecked: tuple = ()    # those of them which couldn't be checked
     dump_errors: tuple = ()  # explains why --dump-wallet or --dump-privkeys failed
+    valid_seeds: tuple = ()  # for --savevalidseeds
 
 
 def describe(error):
@@ -74,7 +75,9 @@ def describe(error):
     return "{}: {}".format(type(error).__name__, text) if text else type(error).__name__
 
 
-_invalid = None  # those reported while a batch is being checked
+# What wallet classes have reported while a batch is being checked
+_invalid = None
+_valid_seeds = None
 
 
 def skip_invalid(count, password, reason):
@@ -86,23 +89,59 @@ def skip_invalid(count, password, reason):
         _invalid.append(Unchecked(count - 1, password, reason, True))
 
 
+def save_valid_seed(seed):
+    """Wallet classes call this for each seed with a valid checksum if they should just be saved"""
+    if _valid_seeds is not None:
+        _valid_seeds.append(seed)
+
+
 def check(wallet, passwords):
     """Check a list of passwords and return a BatchResult, or raise a CheckingError if all of them fail"""
-    global _invalid, _gpu_failed_batches
+    global _invalid, _valid_seeds, _gpu_failed_batches
     _invalid = []
+    _valid_seeds = []
     try:
         found, count = wallet.return_verified_password_or_false(passwords)
-        unchecked = tuple(_invalid)
+        unchecked = _invalid
+        valid_seeds = _valid_seeds
         _gpu_failed_batches = 0
     except Exception as e:
         checker = _CarefulChecker(wallet, passwords)
         checker.check(e)
-        found, count, unchecked = checker.found, checker.count, tuple(checker.unchecked)
+        found, count, unchecked, valid_seeds = checker.found, checker.count, checker.unchecked, checker.valid_seeds
     except SystemExit as e:  # the wallet class has decided that it can't continue
         raise CheckingError(str(e.code)) from e
     finally:
-        _invalid = None
-    return BatchResult(found, count, unchecked, wallet_dump.take_errors())
+        _invalid = _valid_seeds = None
+    return BatchResult(found, count, tuple(unchecked), wallet_dump.take_errors(), tuple(valid_seeds))
+
+
+def check_by_steps(wallet, passwords, positions_to_skip, report_position):
+    """Like check(), but this is used if a password (or an error of the GPU) has crashed the whole process
+
+    positions_to_skip -- of those passwords which are known to do that
+    report_position   -- a function which is called with the position of each password before it's checked
+    """
+    unchecked = []
+    valid_seeds = []
+    with _without_gpu(wallet):
+        for i, password in enumerate(passwords):
+            if i in positions_to_skip:
+                continue
+            report_position(i)
+            result = check(wallet, [password])
+            unchecked.extend(item._replace(position=i) for item in result.unchecked)
+            valid_seeds.extend(result.valid_seeds)
+            if result.found is not False:
+                return BatchResult(result.found, i + 1, tuple(unchecked), result.dump_errors, tuple(valid_seeds))
+    return BatchResult(False, len(passwords), tuple(unchecked), (), tuple(valid_seeds))
+
+
+def use_cpu_instead(wallet, reason):
+    """Don't use the GPU any longer, because it can't be initialized"""
+    _warn("the GPU can't be used any longer, so the search continues without it, which can be a lot slower ({})"
+          .format(reason))
+    _disable_gpu(wallet)
 
 
 class _CarefulChecker:
@@ -114,6 +153,7 @@ class _CarefulChecker:
         self.found = False
         self.count = len(passwords)
         self.unchecked = []
+        self.valid_seeds = []
 
     def check(self, error):
         if _uses_gpu(self.wallet):
@@ -124,8 +164,10 @@ class _CarefulChecker:
     def _verify(self, start, stop):
         """Verify a part of the batch at once, and return True if this has found the password"""
         _invalid.clear()
+        _valid_seeds.clear()
         found, count = self.wallet.return_verified_password_or_false(self.passwords[start:stop])
         self.unchecked.extend(item._replace(position=start + item.position) for item in _invalid)
+        self.valid_seeds.extend(_valid_seeds)
         if found is False:
             return False
         self.found = found

@@ -1040,9 +1040,10 @@ except Exception: logical_cpu_cores = 1
 from . import cli
 from .cli import init_parser_common, parser_common, prog, register_simple_typo
 from . import batch_check, password_count, wallet_dump
-from .batch_check import skip_invalid
+from .batch_check import save_valid_seed, skip_invalid
 from .unchecked import UncheckedPasswords
-from .. import system_memory
+from .valid_seeds import ValidSeedsWriter
+from .. import system_memory, worker_pool
 
 # A basic function which takes a list of arguments and strips the ones that will change the passwords that will be checked in some way
 # This is called twice when trynig to restore an autosave file. (Once with the arguments from autosave file and once with current arguments passed)
@@ -4495,13 +4496,33 @@ def check_batch(passwords):
         # contain _ErrorRecord objects, so it can't cross process boundaries.
         raise batch_check.CheckingError(str(e)) from None
 
+def check_batch_by_steps(passwords, positions_to_skip, report_position):
+    """The worker processes execute this instead of check_batch() if the batch has already crashed some of them"""
+    return batch_check.check_by_steps(loaded_wallet, passwords, positions_to_skip, report_position)
+
+def start_worker(wallet, char_mode, is_replacement):
+    """Initialize a worker process, or raise a WorkerInitializationError
+
+    is_replacement -- whether this happens during the search, because a worker has crashed
+    """
+    init_worker(wallet, char_mode)
+    if _worker_initialization_error is not None:
+        if not is_replacement:
+            raise WorkerInitializationError(_worker_initialization_error)
+        use_cpu_instead_of_gpu()
+
+def use_cpu_instead_of_gpu():
+    global _worker_initialization_error
+    batch_check.use_cpu_instead(loaded_wallet, _worker_initialization_error)
+    _worker_initialization_error = None
+
 # Init function for the password verifying worker processes:
 #   (re-)loads the wallet & mode (should only be necessary on Windows),
 #   tries to set the process priority to minimum, and
 #   begins ignoring SIGINTs for a more graceful exit on Ctrl-C
 loaded_wallet = None  # initialized once at global scope for Windows
 _worker_initialization_error = None
-def init_worker(wallet, char_mode, worker_out_queue = None):
+def init_worker(wallet, char_mode):
     global loaded_wallet, _worker_initialization_error
     _worker_initialization_error = None
     safe_output.ignore_output_errors()  # these mustn't affect the result of a batch
@@ -4516,16 +4537,13 @@ def init_worker(wallet, char_mode, worker_out_queue = None):
         except:
             pass #don't really care if it doesn't load in terms of performance, this is only called at worker thread creation
 
-    if worker_out_queue:
-        loaded_wallet.worker_out_queue = worker_out_queue
-
     try:
         # If GPU usage is enabled, create the openCL contexts for the workers
         if getattr(loaded_wallet, "opencl_algo", -1) == 0:
             # Split up GPU's over available worker threads
-            # Pool workers are named e.g. "SpawnPoolWorker-3", or
-            # "SpawnPoolWorker-16:3" when the pool is created inside another
-            # worker process; the last number is this worker's pool index.
+            # Workers are named e.g. "SpawnProcess-3", or "SpawnProcess-16:3" when
+            # the pool is created inside another worker process; the last numbers
+            # are consecutive.
             worker_name = multiprocessing.current_process().name
             worker_number = int(worker_name.rsplit("-", 1)[-1].split(":")[-1]) - 1
             try:
@@ -4701,12 +4719,11 @@ def write_savestate(skip):
     if slot_size != SAVESLOT_SIZE:  # (otherwise the file has the same format as it always had)
         savestate["slot_size"] = slot_size
 
+# (this is executed in its own process, which was forked from the main process)
 def count_passwords_async(current_passwords_count):
-    try:
-        for passwords_count in passwords_count_generator:
-            current_passwords_count.value = passwords_count
-    except BaseException as e:
-        raise Exception(e.code)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    for passwords_count in passwords_count_generator:
+        current_passwords_count.value = passwords_count
 
 def count_and_check_eta_dynamic(est_secs_per_password):
     assert est_secs_per_password > 0.0, "count_and_check_eta_dynamic: est_secs_per_password > 0.0"
@@ -4880,27 +4897,6 @@ def password_generator_factory(chunksize = 1, est_secs_per_password = 0, countin
         if handled:                          sys.exit(1)
         if isinstance(e, KeyboardInterrupt): sys.exit(0)
         raise
-
-# Writes the checksummed seed phrases out to the file specified in the listvalid argument
-# This function runs in its own process and consumes the seeds which are placed in the queue by the worker threads
-def write_checked_seeds(worker_out_queue,loaded_wallet):
-    current_file_valid_seed_count = 0
-    seedfile_suffix = 0
-    while worker_out_queue.qsize() < 10: #If the workers haven't started filling the queue yet, just sleep
-        time.sleep(10)
-    try:
-        with open(loaded_wallet._savevalidseeds + "_" + '{:04d}'.format(seedfile_suffix) + ".txt", mode='a', buffering = 10240) as listfile:
-            while True:
-                listfile.write(" ".join(worker_out_queue.get(timeout = 5)).strip('()[]') + "\n")
-                current_file_valid_seed_count += 1
-                if current_file_valid_seed_count > loaded_wallet._seedfilecount:
-                    listfile.close()
-                    seedfile_suffix += 1
-                    current_file_valid_seed_count = 0
-                    listfile = open(loaded_wallet._savevalidseeds + "_" + '{:04d}'.format(seedfile_suffix) + ".txt", mode='a', buffering = 10240)
-
-    except multiprocessing.queues.Empty:
-        print("Save List Writer Finished")
 
 # Should be called after calling parse_arguments()
 # Returns a two-element tuple:
@@ -5137,6 +5133,10 @@ def main():
     else:
         est_secs_per_password /= min(verifying_threads, logical_cpu_cores)
 
+    if args.dynamic_passwords_count and multiprocessing.get_start_method() != "fork":
+        print("Notice: the passwords are counted first, because --dynamic-passwords-count isn't possible on this system")
+        args.dynamic_passwords_count = False
+
     # Calculate or count how many passwords there are (excluding skipped ones) so we can display and conform to ETAs
     calculated_count = None  # stays None if they were counted, and therefore passwords_count is exact
     if not args.no_eta:
@@ -5266,38 +5266,36 @@ def main():
     # (the initial counting process can be memory intensive)
     gc.collect()
 
-    # Try to create a multiprocessing Queue for inter-process communication.
-    # On platforms where _multiprocessing is unavailable (e.g. Termux), fall back to None
-    # and operate in single-threaded mode only.
-    try:
-        worker_out_queue = multiprocessing.Queue()
-    except ImportError:
-        worker_out_queue = None
+    if args.dynamic_passwords_count:
+        current_passwords_count = multiprocessing.Value("q", progress.maxval if progress else 0)
+        counting_process = multiprocessing.Process(
+            target=count_passwords_async, args=(current_passwords_count,), daemon=True)
+        counting_process.start()
 
     # Create an iterator which actually checks the (remaining) passwords produced by the password_iterator
-    # by executing the return_verified_password_or_false worker function in possibly multiple threads
-    if spawned_threads == 0 or worker_out_queue is None:
-        pool = None
+    # by executing the check_batch worker function in possibly multiple threads (which are actually processes)
+    pool = None
+    if spawned_threads > 0:
+        try:
+            pool = worker_pool.WorkerPool(
+                spawned_threads, check_batch, check_batch_by_steps, start_worker, (loaded_wallet, tstr),
+                is_match=lambda result: result.found is not False)
+        except (ImportError, OSError, RuntimeError) as e:
+            # On some platforms (e.g. Termux) this isn't available
+            print("Warning: can't use several processes, so the search uses just one ({})".format(e), file=sys.stderr)
+    if pool:
+        password_found_iterator = pool.imap(password_iterator)
+        if main_thread_is_worker: set_process_priority_idle()  # if this thread is cpu-intensive, be nice
+    else:
         if loaded_wallet.opencl_algo == 0:
             btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet)
-        password_found_iterator = map(check_batch, password_iterator)
+        password_found_iterator = (worker_pool.Result(result, [], True) for result in map(check_batch, password_iterator))
         set_process_priority_idle()  # this, the only thread, should be nice
-    else:
-        pool = multiprocessing.Pool(spawned_threads, init_worker, (loaded_wallet, tstr, worker_out_queue))
-        if args.dynamic_passwords_count:
-            current_passwords_count = multiprocessing.Manager().Value('current_passwords_count', progress.maxval if progress else 0)
-            passwords_counting_result = pool.apply_async(count_passwords_async, args = (current_passwords_count,))
-        password_found_iterator = pool.imap(check_batch, password_iterator)
-        if main_thread_is_worker: set_process_priority_idle()  # if this thread is cpu-intensive, be nice
 
-    # If we are writing out the checksummed seed files, spawn a process that will handle taking the seeds produced by the workers and writing them out to a file
-    write_checked_seeds_worker = None
-    try:
-        if loaded_wallet._savevalidseeds and worker_out_queue is not None:
-            write_checked_seeds_worker = multiprocessing.Process(target = write_checked_seeds, args = (worker_out_queue,loaded_wallet))
-            write_checked_seeds_worker.start()
-    except AttributeError: # Not all loaded wallets will have this attribute
-        pass
+    # If the seeds with a valid checksum are only saved, but not checked (only some wallet types have this attribute)
+    seeds_writer = None
+    if getattr(loaded_wallet, "_savevalidseeds", False):
+        seeds_writer = ValidSeedsWriter(loaded_wallet._savevalidseeds, loaded_wallet._seedfilecount)
 
     # Try to catch all types of intentional program shutdowns so we can
     # display password progress information and do a final autosave
@@ -5361,7 +5359,18 @@ def main():
         performance_start_time = time.monotonic()
     if progress: display_progress(progress.start)
     try:
-        for password_found, passwords_tried_last, unchecked, dump_errors in password_found_iterator:
+        for result, lost_items, is_in_order in password_found_iterator:
+            password_found, passwords_tried_last, unchecked, dump_errors, valid_seeds = result
+            if not is_in_order:  # the password has been found, but some batches before it couldn't be completed
+                result_notices.extend(dump_errors)
+                break
+            if lost_items:  # passwords which crash the process
+                unchecked = sorted((*unchecked, *itertools.starmap(batch_check.Unchecked, lost_items)))
+            if valid_seeds and seeds_writer:
+                try:
+                    seeds_writer.write(valid_seeds)
+                except OSError as e:
+                    raise batch_check.CheckingError("Saving the seeds has failed: {}".format(e)) from e
             if password_found is False and passwords_tried_last and \
                     sum(not item.is_invalid for item in unchecked) == passwords_tried_last:
                 failed_batches.append((passwords_tried_last, unchecked))
@@ -5379,14 +5388,6 @@ def main():
             failed_count = 0
             if password_found is not False:  # (it can be an empty string)
                 result_notices.extend(dump_errors)
-                if pool:
-                    # Close the pool, but don't wait for (join) processes to exit gracefully on
-                    # the off chance one is in an inconsistent state (otherwise the found password
-                    # may never be printed). We also don't want pool to be garbage-collected when
-                    # main() returns (it can cause confusing warnings), so keep a reference to it.
-                    pool.close()
-                    global _pool
-                    _pool = pool
                 passwords_tried += passwords_tried_last - 1  # just before the found password
                 if progress:
                     progress.next_update = 0  # force a screen update
@@ -5398,8 +5399,8 @@ def main():
             if progress:
                 if args.dynamic_passwords_count:
                     progress.maxval = current_passwords_count.value
-                    if passwords_counting_result.ready() and not passwords_counting_result.successful():
-                        passwords_counting_result.get()
+                    if counting_process.exitcode:
+                        sys.exit(1)  # it has already explained the reason
                 display_progress(update_progress)
             if l_savestate and passwords_tried >= next_autosave:
                 do_autosave(args.skip + passwords_tried)
@@ -5407,9 +5408,6 @@ def main():
             # Check if --performance-duration has elapsed
             if performance_start_time is not None:
                 if time.monotonic() - performance_start_time >= performance_duration:
-                    if pool:
-                        pool.close()
-                        _pool = pool
                     if progress:
                         progress.maxval = passwords_tried
                         display_progress(progress.finish)
@@ -5424,14 +5422,15 @@ def main():
             for count, items in failed_batches:
                 add_unchecked_passwords(args.skip + passwords_tried + 1, items)
                 passwords_tried += count
-            if pool: pool.close()
             if progress:
                 if args.no_eta or calculated_count:
                     progress.maxval = passwords_tried  # now it's known
                 if not args.no_eta:
                     progress.widgets.pop()  # remove the ETA
                 display_progress(progress.finish)
-            if pool: pool.join()  # if not found, waiting for processes to exit gracefully isn't a problem
+            if seeds_writer:
+                print("\nSaved", seeds_writer.count, "seeds with a valid checksum")
+            if pool: pool.close(wait=True)  # if not found, waiting for processes to exit gracefully isn't a problem
 
     # Gracefully handle any exceptions, printing the count completed so far so that it can be
     # skipped if the user restarts the same run. If the exception was expected (Ctrl-C or some
@@ -5440,25 +5439,13 @@ def main():
     except BaseException as e:
         handled = handle_oom() if isinstance(e, MemoryError) and passwords_tried > 0 else False
         if not handled: safe_print()  # move to the next line if handle_oom() hasn't already done so
-        if isinstance(e, WorkerInitializationError):
-            if pool:
-                pool.terminate()
-                pool.join()
-            # The seed writer may still be waiting for its first batch. It
-            # must not keep the interpreter alive after initialization fails.
-            if write_checked_seeds_worker is not None:
-                write_checked_seeds_worker.terminate()
-                write_checked_seeds_worker.join()
-            if worker_out_queue is not None:
-                worker_out_queue.close()
-        elif pool:
-            pool.close()
-
+        if isinstance(e, worker_pool.InitializationError):
+            e = WorkerInitializationError(str(e))
         skip_notice = get_skip_notice()
         safe_print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
         if sys.stdout.isatty() ^ sys.stderr.isatty():  # if they're different, print to both to be safe
             safe_print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice)
-        if isinstance(e, batch_check.CheckingError):
+        if isinstance(e, (batch_check.CheckingError, worker_pool.PoolError)):
             safe_print("\nError: the search can't continue.", e, file=sys.stderr)
             result_notices.append("The search can't continue. " + str(e))
             handled = True
@@ -5467,9 +5454,23 @@ def main():
 
         # (if this happened just after the password was found, it's still the result)
         if password_found is False:
-            if not handled and not isinstance(e, KeyboardInterrupt): raise
-            password_found = None  # neither False nor True -- unknown
+            if pool and pool.match:
+                password_found = pool.match.value.found
+                result_notices.extend(pool.match.value.dump_errors)
+            else:
+                if not handled and not isinstance(e, KeyboardInterrupt):
+                    if l_savestate:
+                        finish_autosave(args.skip + passwords_tried)
+                    raise e
+                password_found = None  # neither False nor True -- unknown
     finally:
+        # Now the result is known, so don't wait for the workers (one of them might be blocked)
+        if pool:
+            pool.close()
+        if args.dynamic_passwords_count:
+            counting_process.kill()
+        if seeds_writer:
+            seeds_writer.close()
         if windows_handler_routine:
             SetConsoleCtrlHandler(windows_handler_routine, False)
 
@@ -5477,9 +5478,6 @@ def main():
     # reboot), the password was found, or the search was exhausted -- or for handled out-of-memory)
     if l_savestate:
         finish_autosave(args.skip + passwords_tried)
-
-    if worker_out_queue is not None:
-        worker_out_queue.close()
 
     if password_found is not False:
         return password_found, None
