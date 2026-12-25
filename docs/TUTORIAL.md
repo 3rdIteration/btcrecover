@@ -180,10 +180,9 @@ As you can see, the Windows command prompt was incapable of rendering some of th
             cd Downloads/btcrecover-master
             python btcrecover.py --wallet wallet.dat --tokenlist tokens.txt [other-options...]
 
-After a short delay, *btcrecover* should begin testing passwords and will display a progress bar and an ETA as shown below. If it appears to be stuck just counting upwards with the message `Counting passwords ...` and no progress bar, please read the [Memory limitations](Limitations_and_Caveats.md#memory) section. If that doesn't help, then you've probably chosen too many tokens or typos to test resulting in more combinations than your system can handle (although the [`--max-tokens`](tokenlist_file.md#token-counts) option may be able to help).
+After a short delay, *btcrecover* should begin testing passwords and will display a progress bar and an ETA as shown below. If it exits because the ETA is greater than the `--max-eta` option, then you've probably chosen too many tokens or typos to test resulting in more combinations than your system can handle (although the [`--max-tokens`](tokenlist_file.md#token-counts) option may be able to help). If it appears to be stuck just counting upwards with the message `Counting passwords` and no progress bar, please read the [Memory limitations](Limitations_and_Caveats.md#memory) section.
 
-    Counting passwords ...
-    Done
+    Calculated that there are 7,661,527 passwords to try
     Using 4 worker threads
     439 of 7661527 [-------------------------------] 0:00:10, ETA:  2 days, 0:25:56
 

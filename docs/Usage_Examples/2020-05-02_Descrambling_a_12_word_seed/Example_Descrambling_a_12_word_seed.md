@@ -5,7 +5,7 @@ Three types of token files are provided for these tests. Token files that will f
 
 The idea is that these allow you to quickly verify that things are working (finding on the first result), get an idea for how long a full run might take (last result) and also try something representative of a real world situation. 
 
-If you are just descrambing a 12 word seed, there isn't much point running without --no-eta, as the number of seeds to be tested can be easily worked out and the seed generator can easily keep up with at least 48 threads.
+If you are just descrambling a 12 word seed, there is no need for --no-eta. The number of seeds to be tested is calculated instantly, and the seed generator can easily keep up with at least 48 threads.
 
 **Note:** The YouTube video and examples were made before OpenCL acceleration was added to Blockchain.com wallets and can give a 2x performance improvement. (See [GPU Accleration](../../GPU_Acceleration.md) for more info) 
 

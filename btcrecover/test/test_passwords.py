@@ -447,6 +447,58 @@ class Test03WildCards(GeneratorTester):
     def test_noset(self):
         self.do_generator_test(["%%[not-a-range]"], ["%[not-a-range]"], "--has-wildcards", True)
 
+    # Same as do_generator_test() with --has-wildcards and --passwordlist, but with the given lists for %e and %f
+    def do_same_value_wildcard_test(self, tokenlist, expected_passwords, list_e = (), list_f = ()):
+        from unittest import mock
+        lists = {"list-e": list(list_e), "list-f": list(list_f)}
+        with mock.patch.object(btcrpass._engine, "load_customTokenWildcard",
+                               lambda filename: [""] + lists.get(filename, [])):
+            self.do_generator_test(tokenlist, expected_passwords,
+                "--has-wildcards -d --wildcard-custom-list-e list-e --wildcard-custom-list-f list-f", True)
+
+    def test_same_value(self):
+        self.do_same_value_wildcard_test(["%e-%e"], ["-", "1-1", "22-22"], ["1", "22"])
+        self.do_same_value_wildcard_test(["%f-%f"], ["-", "1-1", "22-22"], [], ["1", "22"])
+    def test_same_value_order(self):
+        self.do_same_value_wildcard_test(["%f%e%[xy]%e"],
+            ["x", "y", "Fx", "Fy", "ExE", "EyE", "FExE", "FEyE"], ["E"], ["F"])
+    def test_same_value_containing_wildcards(self):
+        self.do_same_value_wildcard_test(["%e-%e"], ["-", "a-a", "a-b", "b-a", "b-b", "%-%"], ["%[ab]", "%%"])
+        self.do_same_value_wildcard_test(["%e-%e"], ["-", "-", "F-F"], ["%f"], ["F"])
+    def test_same_value_with_length(self):
+        self.do_same_value_wildcard_test(["%2e"], ["", "1", "1", "11"], ["1"])
+
+    def test_escape_before_same_value(self):
+        for c in "ef":
+            self.do_generator_test(["50%%"+c+"d"],    ["50%"+c+"d"],    "--has-wildcards", True)
+            self.do_generator_test(["50%%"+c+"xtra"], ["50%"+c+"xtra"], "--has-wildcards", True)
+            self.do_generator_test(["%%"+c],          ["%"+c],          "--has-wildcards", True)
+            self.do_generator_test(["%%%%"+c],        ["%%"+c],         "--has-wildcards", True)
+            self.do_generator_test(["%[ab]%%"+c+"%[cd]"],
+                ["a%"+c+"c", "a%"+c+"d", "b%"+c+"c", "b%"+c+"d"], "--has-wildcards", True)
+    def test_escape_before_same_value_lists(self):
+        self.do_same_value_wildcard_test(["%%e%%f"],  ["%e%f"],               ["1"], ["2"])
+        self.do_same_value_wildcard_test(["%%%e"],    ["%", "%1"],            ["1"])
+        self.do_same_value_wildcard_test(["%%%%%f"],  ["%%", "%%2"],          [], ["2"])
+        self.do_same_value_wildcard_test(["%e%%e%e"], ["%e", "1%e1"],         ["1"])
+        self.do_same_value_wildcard_test(["%%e%f"],   ["%e", "%e2"],          ["1"], ["2"])
+        self.do_same_value_wildcard_test(["%%f%e"],   ["%f", "%f1"],          ["1"], ["2"])
+    def test_escape_in_same_value_list(self):
+        self.do_same_value_wildcard_test(["%ef"], ["f", "5%f"], ["5%%"], ["2"])
+        self.do_same_value_wildcard_test(["%ee"], ["e", "%ee"], ["%%e"])
+    def test_escape_before_same_value_tokens(self):
+        self.do_generator_test(["+ ^50%%", "+ ed$"],    ["50%ed"])
+        self.do_generator_test(["+ ^50%%", "+ extra$"], ["50%extra"])
+        self.do_generator_test(["+ ^50%%", "+ five$"],  ["50%five"])
+    def test_length_percent_before_same_value(self):
+        self.do_same_value_wildcard_test(["%2%e"],   ["%%e"],         ["1"])
+        self.do_same_value_wildcard_test(["%1,2%f"], ["%f", "%%f"],   [], ["2"])
+        self.do_same_value_wildcard_test(["%2%%e"],  ["%%", "%%1"],   ["1"])
+    def test_set_containing_same_value(self):
+        self.do_same_value_wildcard_test(["%[$%ef]"],  ["$", "%", "e", "f"],        ["1"], ["2"])
+        self.do_same_value_wildcard_test(["%i[%f]%f"], ["%", "f", "F", "%2", "f2", "F2"], ["1"], ["2"])
+        self.do_same_value_wildcard_test(["%%[%e]"],   ["%[]", "%[1]"],             ["1"])
+
     def test_range_1(self):
         self.do_generator_test(["%[1dc-f]"],  ["1", "d", "c", "e", "f"], "--has-wildcards -d", True)
     def test_range_2(self):

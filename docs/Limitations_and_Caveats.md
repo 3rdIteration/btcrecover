@@ -10,9 +10,19 @@ Because this software is beta software, and also because it interacts with other
 
 ### Memory ###
 
-When *btcrecover* starts, it's first task is to count all the passwords it's about to try, looking for and recording duplicates for future reference (so that no password is tried twice) and also so it can display an ETA. This duplicate checking can take **a lot** of memory, depending on how many passwords need to be counted, but in some circumstances it can also save a lot of time. If *btcrecover* appears to hang after displaying the `Counting passwords ...` message, or if it outright crashes, try running it again with the `--no-dupchecks` option. After this initial counting phase, it doesn't use up much RAM as it searches through passwords.
+Before *btcrecover* starts a search, it determines how many passwords it's about to try, so that it can display an ETA, and so that it can refuse to start a search which would take longer than `--max-eta`:
 
-Although this initial counting phase can be skipped by using the `--no-eta` option, it's not recommended. If you do use `--no-eta`, it's highly recommended that you also use `--no-dupchecks` at the same time.
+ * If there are more than about a million, it calculates how many there are. This is instant, no matter how many there are. The result is exact for most tokenlists and seeds. It's an approximation (displayed as `about`) if there could be duplicates, or if there are typos, length limits or regular expressions. It's usually slightly too high, because duplicates are only found during the search; the ETA is adjusted while this happens.
+ * If there are fewer, or if they can't be calculated, it generates and counts all of them first. For example, this is required if typos are combined with `--regex-only`, or for `--truncate-length`. If this takes more than a few seconds, `Counting passwords` is displayed along with the reason.
+
+Use `--exact-count` to always count them. The `--no-eta` option disables both, but then there is no ETA, and `--max-eta` is ignored.
+
+By default, *btcrecover* also remembers all the passwords it has generated, so that no password is tried twice. This duplicate checking can take **a lot** of memory, about 200 bytes per password, but in some circumstances it can also save a lot of time. It happens while the passwords are counted, or else during the search. You can disable it with the `--no-dupchecks` option.
+
+If your PC's memory is almost full, *btcrecover* turns duplicate checking off by itself, displays a notice, and continues with the search. No passwords are missed because of this, but some might be tried more than once. Please note:
+
+ * If you later continue such a search with `--skip`, you must also add `--no-dupchecks` as described in the notice, otherwise some passwords could be missed. This isn't required if you use `--autosave`.
+ * If a search is divided between servers with `--worker`, all of them must agree on what's a duplicate, so it can't be turned off during the search. In this case the search ends with an error instead. Use `--no-dupchecks` on all of the servers if you divide a large search.
 
 Before the main search begins *btcrecover* runs a short benchmark to estimate how
 quickly passwords or seeds can be checked. The timed measurement normally targets

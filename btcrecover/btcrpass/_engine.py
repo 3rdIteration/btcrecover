@@ -1042,6 +1042,8 @@ except Exception: logical_cpu_cores = 1
 # are re-imported here so the long-standing btcrpass.* surface is unchanged.
 from . import cli
 from .cli import init_parser_common, parser_common, prog, register_simple_typo
+from . import password_count
+from .. import system_memory
 
 # A basic function which takes a list of arguments and strips the ones that will change the passwords that will be checked in some way
 # This is called twice when trynig to restore an autosave file. (Once with the arguments from autosave file and once with current arguments passed)
@@ -1053,6 +1055,7 @@ def clean_autosave_args(argList, listName):
                           ("--opencl-platform", True),
                           ("--opencl-devices", True),
                           ("--no-eta", False),
+                          ("--exact-count", False),
                           ("--no-dupchecks", False),
                           ("--no-progress", False),
                           ("--enable-gpu", False),
@@ -1667,6 +1670,18 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
                 # create an initial savestate that is populated throughout the rest of parse_arguments()
                 savestate = dict(argv = effective_argv, ordering_version = __ordering_version__)
 
+
+    # The number of passwords to skip was counted without the duplicates which had been found. If there
+    # are more duplicate checks now than there were before, too many would be skipped, so don't permit this.
+    if savestate:
+        if restored:
+            saved_no_dupchecks = max(parser.parse_args(savestate["argv"]).no_dupchecks,
+                                     savestate.get("no_dupchecks", 0))
+            if args.no_dupchecks < saved_no_dupchecks:
+                print("Restore Autosave: using", " ".join(["--no-dupchecks"] * saved_no_dupchecks),
+                      "because it has been used before in this session")
+                args.no_dupchecks = saved_no_dupchecks
+        savestate["no_dupchecks"] = args.no_dupchecks
 
     # Do some basic globals initialization; the rest are all done below
     init_wildcards(args.wildcard_custom_list_e, args.wildcard_custom_list_f, args.wildcard_custom_list_j, args.wildcard_custom_list_k)
@@ -3031,15 +3046,31 @@ def load_backreference_maps_from_token(token):
 
 # Checks for duplicate hashable items in multiple identical runs
 # (builds a cache in the first run to be memory efficient in future runs)
+#
+# If memory is almost full during the first run, items are no longer added to the cache. The point
+# at which this happened is saved in dupcheck_limits (and in an autosave file), because it affects
+# which passwords --skip skips: a continued search must not skip more duplicates than the original
+# one did (else passwords could be missed), therefore it stops at the same point, or earlier.
 class DuplicateChecker(object):
 
     EXCLUDE = sys.maxsize
+    ITEMS_BETWEEN_MEMORY_CHECKS = 100000
+    # Stop when less than 10% of the memory is available, but limited to this range
+    MIN_AVAILABLE_MEMORY = 512 * 2**20
+    MAX_AVAILABLE_MEMORY = 2 * 2**30
 
-    def __init__(self):
+    # name -- the key in dupcheck_limits
+    def __init__(self, name = "passwords"):
+        self._name       = name
+        # Once _seen_once has these many items, (respectively) stop adding to it, and check the memory
+        self._stop_at    = dupcheck_limits.get(name, sys.maxsize)
+        self._check_at   = min(self.ITEMS_BETWEEN_MEMORY_CHECKS, self._stop_at)
+        self._skipped    = 0       # number of duplicates found while adding to the cache
+        self._unique_ratio = 1.0
         self._seen_once  = dict()  # tracks potential duplicates in run 0 only
         self._duplicates = dict()  # tracks having seen known duplicates in runs 1+
         self._run_number = 0       # incremented at the end of each run
-        self._tracking   = True    # is duplicate tracking enabled?
+        self._tracking   = self._stop_at > 0  # is duplicate tracking enabled?
                                    # (even if False, excluded items are still checked)
 
     # Returns True if x has already been seen in this run. If x has been
@@ -3049,13 +3080,22 @@ class DuplicateChecker(object):
         # The duplicates cache is built during the first run
         if self._run_number == 0:
             if x in self._duplicates:  # If it's the third+ time we've seen it (or 2nd+ & excluded):
+                if self._tracking: self._skipped += 1
                 return True
-            if x in self._seen_once:   # If it's the second time we've seen it, or it's excluded:
-                self._duplicates[x] = self._seen_once.pop(x)  # move it to list of known duplicates
+            seen_once = self._seen_once
+            if x in seen_once:         # If it's the second time we've seen it, or it's excluded:
+                self._duplicates[x] = seen_once.pop(x)  # move it to list of known duplicates
+                if self._tracking: self._skipped += 1
                 return True
             # Otherwise it's the first time we've seen it
             if self._tracking:
-                self._seen_once[x] = 1
+                try:
+                    seen_once[x] = 1
+                except MemoryError:
+                    self._stop_tracking()
+                else:
+                    if len(seen_once) >= self._check_at:
+                        self._check_memory()
             return False
 
         # The duplicates cache is available for lookup on second+ runs
@@ -3077,9 +3117,55 @@ class DuplicateChecker(object):
     def disable_duplicate_tracking(self):
         self._tracking = False
 
+    # The part of all items which weren't duplicates (as far as it's known)
+    # (this can be called by another thread than the one which generates the items)
+    def get_unique_ratio(self):
+        seen_once = getattr(self, "_seen_once", None)
+        if seen_once:
+            unique = len(seen_once) + len(self._duplicates)
+            self._unique_ratio = unique / (unique + self._skipped)
+        return self._unique_ratio
+
+    def _check_memory(self):
+        if len(self._seen_once) >= self._stop_at or self._is_memory_low():
+            self._stop_tracking()
+        else:
+            self._check_at = min(len(self._seen_once) + self.ITEMS_BETWEEN_MEMORY_CHECKS, self._stop_at)
+
+    def _is_memory_low(self):
+        memory = system_memory.get_memory()
+        if not memory:
+            return False
+        available, total = memory
+        required = min(max(total // 10, self.MIN_AVAILABLE_MEMORY), self.MAX_AVAILABLE_MEMORY)
+        # Once a dict is full, it's copied into another one of twice the size. This is when it
+        # has these many bytes per item (those which have been removed count until it's copied).
+        bytes_per_item = 22 if isinstance(next(iter(self._seen_once), None), str) else 30
+        max_items      = len(self._seen_once) + len(self._duplicates) + 2 * self.ITEMS_BETWEEN_MEMORY_CHECKS
+        current_size   = sys.getsizeof(self._seen_once)
+        if max_items * bytes_per_item > current_size:
+            required += 2 * current_size
+        return available < required
+
+    def _stop_tracking(self):
+        self.disable_duplicate_tracking()
+        if args.worker:
+            # Duplicates affect which server a password is assigned to, so all servers must agree on them
+            print("\nError: memory is almost full. Duplicate checking can't be turned off in the middle of a search"
+                  "\nwhich is divided between servers (--worker), because some passwords could then be missed."
+                  "\nPlease restart the search on all of the servers with --no-dupchecks.", file=sys.stderr)
+            raise MemoryError
+        if len(self._seen_once) < self._stop_at:
+            print("\nNotice: memory is almost full, so duplicate checking has been turned off (like --no-dupchecks does)."
+                  "\nThe search continues, but from now on some", self._name, "might be tried more than once.", file=sys.stderr)
+        dupcheck_limits[self._name] = len(self._seen_once)
+        if savestate:
+            savestate["dupcheck_limits"] = dict(dupcheck_limits)
+
     # Must be called before the same list of items is revisited
     def run_finished(self):
         if self._run_number == 0:
+            self.get_unique_ratio()  # (save it)
             del self._seen_once  # No longer need this for second+ runs
         self._run_number += 1
 
@@ -3092,8 +3178,10 @@ class DuplicateChecker(object):
 # instead of producing lists, for each iteration single integers <= chunksize are produced
 # (only the last integer might be < than chunksize), useful for counting or skipping passwords.
 def init_password_generator():
-    global password_dups, token_combination_dups, passwordlist_warnings
+    global password_dups, token_combination_dups, dupcheck_limits, passwordlist_warnings
     password_dups = token_combination_dups = None
+    # The number of items after which each DuplicateChecker has to stop (or has stopped) adding more of them
+    dupcheck_limits = dict(savestate.get("dupcheck_limits", ())) if savestate else dict()
     passwordlist_warnings = 0
     # (re)set the min_typos argument default values to 0
     capslock_typos_generator.__defaults__ = (0,)
@@ -3366,7 +3454,7 @@ def tokenlist_base_password_generator():
     global token_combination_dups
 
     if token_combination_dups is None and args.no_dupchecks < 2 and has_any_duplicate_tokens:
-        token_combination_dups = DuplicateChecker()
+        token_combination_dups = DuplicateChecker("token combinations")
 
     # Copy a few globals into local for a small speed boost
     l_len                    = len
@@ -3742,6 +3830,8 @@ def passwordlist_base_password_generator():
             multiFile = False
         file_suffix = ""
         filename = args.passwordlist + file_suffix
+        if multiFile and passwordlist_file.closed:  # by a prior run of the same passwordlist
+            passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
         assert not passwordlist_file.closed
 
         for i in range(9999):
@@ -3798,6 +3888,8 @@ def passwordlist_base_password_generator():
         # Prepare for a potential future run of the same passwordlist
         if passwordlist_file != sys.stdin:
             passwordlist_file.seek(0)
+            if passwordlist_embedded_arguments:
+                passwordlist_file.readline()  # these aren't a password
 
         # Data from stdin can't be reused if it hasn't been fully cached
         elif not passwordlist_allcached:
@@ -3815,6 +3907,60 @@ def default_performance_base_password_generator():
         yield tstr("Measure Performance ") + tstr(i)
 
 
+# Returns the regex which finds the first wildcard in the format %[[min,]max][caseflag]type where
+# caseflag == "i" if present and type is one of: wildcard_keys, "<", ">", or "-"
+# (e.g. "%d", "%-", "%2n", "%1,3ia", etc.), or type is of the form "[custom-wildcard-set]", or
+# for backreferences type is of the form: [ ";file;" ["#"] | ";#" ] "b"  <--brackets denote options
+def get_wildcard_re():
+    global wildcard_re
+    if not wildcard_re:
+        wildcard_re = re.compile(
+            r"%(?:(?:(?P<min>\d+),)?(?P<max>\d+))?(?P<nocase>i)?(?:(?P<type>[{}<>-])|\[(?P<custom>.+?)\]|(?:;(?:(?P<bfile>.+?);)?(?P<bpos>\d+)?)?(?P<bref>b))" \
+            .format(wildcard_keys))
+    return wildcard_re
+
+
+# Given a match of the regex above which is an expanding wildcard, returns the set of possible
+# characters (or strings) based on the wildcard type and caseflag
+def get_expanding_wildcard_set(match):
+    m_custom, m_nocase = match.group("custom", "nocase")
+    if m_custom:  # a custom set wildcard, e.g. %[abcdef0-9]
+        wildcard_set = custom_wildcard_cache.get((m_custom, m_nocase))
+        if wildcard_set is None:
+            wildcard_set = build_wildcard_set(m_custom)
+            if m_nocase:
+                # Build a case-insensitive version
+                wildcard_set_caseswapped = wildcard_set.swapcase()
+                if wildcard_set_caseswapped != wildcard_set:
+                    wildcard_set = duplicates_removed(wildcard_set + wildcard_set_caseswapped)
+            custom_wildcard_cache[(m_custom, m_nocase)] = wildcard_set
+        return wildcard_set
+    m_type = match.group("type")
+    if m_nocase and m_type in wildcard_nocase_sets:
+        return wildcard_nocase_sets[m_type]
+    return wildcard_sets[m_type]
+
+
+# Splits a password at each of its %e (or %f) wildcards, so that new_value.join(the_result) replaces
+# all of them. This has to look at every wildcard from left to right, because the text "%e" isn't
+# always a wildcard: it can also start inside of another one, e.g. %%e (an escaped percent), %2%e
+# (two of them) or %[%e] (a custom set). On the other hand, %%%e is an escaped percent and then a %e
+def split_at_same_value_wildcard(password_with_wildcards, wildcard):
+    # The regex isn't needed if there are none, or if every percent sign is part of this text
+    count = password_with_wildcards.count(wildcard)
+    if count == 0 or count == password_with_wildcards.count("%"):
+        return password_with_wildcards.split(wildcard)
+
+    pieces      = []
+    piece_start = 0
+    for match in get_wildcard_re().finditer(password_with_wildcards):
+        if match.group() == wildcard:
+            pieces.append(password_with_wildcards[piece_start:match.start()])
+            piece_start = match.end()
+    pieces.append(password_with_wildcards[piece_start:])
+    return pieces
+
+
 # This generator function expands (or contracts) all wildcards in the string passed
 # to it, or if there are no wildcards it simply produces the string unchanged. The
 # prior_prefix argument is only used internally while recursing, and is needed to
@@ -3825,28 +3971,25 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
     if isinstance(password_with_wildcards, list):
         password_with_wildcards = " ".join(password_with_wildcards)
 
-    if prior_prefix is None: prior_prefix = tstr()
-
     # Quick check to see if any wildcards are present
     if tstr("%") not in password_with_wildcards:
         # If none, just produce the string and end
-        yield prior_prefix + password_with_wildcards
+        yield password_with_wildcards if prior_prefix is None else prior_prefix + password_with_wildcards
         return
 
-    # %e and %f are special types of wildcards which can both be customised AND can occur multiple times, but always have the same value
-    if "%e" in password_with_wildcards:
-        for wildcard in wildcard_sets["e"]:
-            loop_password_with_wildcards = password_with_wildcards.replace("%e", wildcard)
-            for password_expanded in expand_wildcards_generator(loop_password_with_wildcards):
-                yield password_expanded
-        return
+    # When recursing with a prior_prefix, all of the %e and %f wildcards have already been replaced below
+    if prior_prefix is None:
+        prior_prefix = tstr()
 
-    if "%f" in password_with_wildcards:
-        for wildcard in wildcard_sets["f"]:
-            loop_password_with_wildcards = password_with_wildcards.replace("%f", wildcard)
-            for password_expanded in expand_wildcards_generator(loop_password_with_wildcards):
-                yield password_expanded
-        return
+        # %e and %f are special types of wildcards which can both be customised AND can occur multiple times, but always have the same value
+        if "%e" in password_with_wildcards or "%f" in password_with_wildcards:  # a quick check; these might not be wildcards
+            for wildcard_type in "ef":
+                pieces = split_at_same_value_wildcard(password_with_wildcards, "%" + wildcard_type)
+                if len(pieces) > 1:
+                    for wildcard in wildcard_sets[wildcard_type]:
+                        for password_expanded in expand_wildcards_generator(wildcard.join(pieces)):
+                            yield password_expanded
+                    return
 
     # Copy a few globals into local for a small speed boost
     l_range = range
@@ -3854,16 +3997,8 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
     l_min    = min
     l_max    = max
 
-    # Find the first wildcard parameter in the format %[[min,]max][caseflag]type where
-    # caseflag == "i" if present and type is one of: wildcard_keys, "<", ">", or "-"
-    # (e.g. "%d", "%-", "%2n", "%1,3ia", etc.), or type is of the form "[custom-wildcard-set]", or
-    # for backreferences type is of the form: [ ";file;" ["#"] | ";#" ] "b"  <--brackets denote options
-    global wildcard_re
-    if not wildcard_re:
-        wildcard_re = re.compile(
-            r"%(?:(?:(?P<min>\d+),)?(?P<max>\d+))?(?P<nocase>i)?(?:(?P<type>[{}<>-])|\[(?P<custom>.+?)\]|(?:;(?:(?P<bfile>.+?);)?(?P<bpos>\d+)?)?(?P<bref>b))" \
-            .format(wildcard_keys))
-    match = wildcard_re.search(password_with_wildcards)
+    # Find the first wildcard
+    match = (wildcard_re or get_wildcard_re()).search(password_with_wildcards)
     assert match, "expand_wildcards_generator: parsed valid wildcard spec"
 
     password_prefix      = password_with_wildcards[0:match.start()]          # no wildcards present here,
@@ -3876,27 +4011,10 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
         m_bpos = int(m_bpos) if m_bpos else 1
         bmap = backreference_maps[m_bfile] if m_bfile else None
     else:
-        # For positive (expanding) wildcards, build the set of possible characters based on the wildcard type and caseflag
-        m_custom, m_nocase = match.group("custom", "nocase")
-        if m_custom:  # a custom set wildcard, e.g. %[abcdef0-9]
-            is_expanding = True
-            wildcard_set = custom_wildcard_cache.get((m_custom, m_nocase))
-            if wildcard_set is None:
-                wildcard_set = build_wildcard_set(m_custom)
-                if m_nocase:
-                    # Build a case-insensitive version
-                    wildcard_set_caseswapped = wildcard_set.swapcase()
-                    if wildcard_set_caseswapped != wildcard_set:
-                        wildcard_set = duplicates_removed(wildcard_set + wildcard_set_caseswapped)
-                custom_wildcard_cache[(m_custom, m_nocase)] = wildcard_set
-        else:  # either a "normal" or a contracting wildcard
-            m_type = match.group("type")
-            is_expanding = m_type not in "<>-"
-            if is_expanding:
-                if m_nocase and m_type in wildcard_nocase_sets:
-                    wildcard_set = wildcard_nocase_sets[m_type]
-                else:
-                    wildcard_set = wildcard_sets[m_type]
+        m_type = match.group("type")  # (None for a custom set wildcard, e.g. %[abcdef0-9])
+        is_expanding = not m_type or m_type not in "<>-"
+        if is_expanding:
+            wildcard_set = get_expanding_wildcard_set(match)
         assert not is_expanding or wildcard_set, "expand_wildcards_generator: found expanding wildcard set"
 
     # Extract or default the wildcard min and max length
@@ -4403,6 +4521,15 @@ def handle_oom():
     return False
 
 
+# If duplicate checking has been turned off during a search, it can't simply be continued with
+# --skip (unless there's an autosave file); returns an explanation, or "" if it's not required
+def get_skip_notice():
+    if not dupcheck_limits or savestate:
+        return ""
+    options = "--no-dupchecks --no-dupchecks" if "token combinations" in dupcheck_limits else "--no-dupchecks"
+    return ("\nNotice: duplicate checking was turned off during this search because of low memory. If you continue it"
+            "\nwith --skip, you must also add " + options + ", otherwise some passwords could be missed.")
+
 # Saves progress by overwriting the older (of two) slots in the autosave file
 # (autosave_nextslot is initialized in load_savestate() or parse_arguments() )
 def do_autosave(skip, inside_interrupt_handler = False):
@@ -4472,18 +4599,54 @@ def count_and_check_eta_dynamic(est_secs_per_password):
 # Given an est_secs_per_password, counts the *total* number of passwords generated by password_generator()
 # (including those skipped by args.skip), and returns the result, checking the --max-eta constraint along
 # the way (and exiting if it's violated). Displays messages to the user if the process is taking a while.
-def count_and_check_eta(est):
+def count_and_check_eta(est, counting_reason = None):
     assert est > 0.0, "count_and_check_eta: est_secs_per_password > 0.0"
-    return password_generator_factory(est_secs_per_password = est)[1]
+    return password_generator_factory(est_secs_per_password = est, counting_reason = counting_reason)[1]
+
+# Tries to calculate what count_and_check_eta() counts, which takes about the same short time no matter
+# how many passwords there are. Returns a tuple:
+#   the first element is a password_count.PasswordsCount, or None if the passwords should be counted;
+#   the second is the reason why they can't be calculated, if that's why.
+# The --max-eta constraint is checked too (and exits if it's violated).
+def calculate_and_check_eta(est_secs_per_password):
+    assert est_secs_per_password > 0.0, "calculate_and_check_eta: est_secs_per_password > 0.0"
+    if args.exact_count:
+        return None, None
+    try:
+        calculated = password_count.calculate()
+    except password_count.CountingRequired as e:
+        return None, str(e) or None
+    except Exception as e:  # an estimate isn't worth ending a search for
+        return None, "unexpected {}: {}".format(type(e).__name__, e)
+
+    # If (almost) everything is skipped, an approximation can't tell if there are any passwords left
+    if calculated.total <= args.skip:
+        return None, None
+
+    unskipped_count = calculated.total - args.skip
+    if unskipped_count > args.max_eta * 3600 / est_secs_per_password:
+        error_exit("{} passwords to try, ETA > --max-eta option ({} hours), exiting"
+                   .format(calculated.format(unskipped_count), args.max_eta))
+
+    print("Calculated that there are {} passwords to try{}".format(
+        calculated.format(unskipped_count), " (after skipping {:,})".format(args.skip) if args.skip else ""))
+    if args.worker and args.no_dupchecks < 1 and not args.seedgenerator:
+        # Duplicate checking can't be turned off later (see DuplicateChecker), so better warn about it now
+        memory = system_memory.get_memory()
+        if memory and calculated.work * 200 > memory[0]:  # (it requires about 200 bytes per password)
+            print("Warning: there might not be enough memory to check this many passwords for duplicates."
+                  " Please consider adding --no-dupchecks on all of the servers.", file=sys.stderr)
+    return calculated, None
 
 # Creates a password iterator from the chosen password_generator() and advances it past skipped passwords (as
 # per args.skip), returning a tuple: new_iterator, #_of_passwords_skipped. Displays messages to the user if the
 # process is taking a while. (Or does the work of count_and_check_eta() when passed est_secs_per_password.)
 SECONDS_BEFORE_DISPLAY    = 5.0
 PASSWORDS_BETWEEN_UPDATES = 100000
-def password_generator_factory(chunksize = 1, est_secs_per_password = 0):
+def password_generator_factory(chunksize = 1, est_secs_per_password = 0, counting_reason = None):
     # If est_secs_per_password is zero, only skipping is performed;
     # if est_secs_per_password is non-zero, all passwords (including skipped ones) are counted.
+    # counting_reason is only displayed; it's why the count hasn't been calculated instead.
 
     # If not counting all passwords (if only skipping)
     if not est_secs_per_password:
@@ -4518,7 +4681,10 @@ def password_generator_factory(chunksize = 1, est_secs_per_password = 0):
 
             if not is_displayed and sys_stderr_isatty and time.perf_counter() - start > SECONDS_BEFORE_DISPLAY and (
                     est_secs_per_password or passwords_counted * 1.5 < args.skip):
-                print("Counting passwords ..." if est_secs_per_password else "Skipping passwords ...", file=sys.stderr)
+                if est_secs_per_password and counting_reason:
+                    print("Counting passwords (this can't be calculated: " + counting_reason + ") ...", file=sys.stderr)
+                else:
+                    print("Counting passwords ..." if est_secs_per_password else "Skipping passwords ...", file=sys.stderr)
                 is_displayed = True
 
             if is_displayed:
@@ -4627,9 +4793,10 @@ def main():
         if savestate:
             do_autosave(args.skip + passwords_tried, inside_interrupt_handler=True)  # do this first, it's most important
             autosave_file.close()
-        print("\nInterrupted after finishing password #", args.skip + passwords_tried, file=sys.stderr)
+        skip_notice = get_skip_notice()
+        print("\nInterrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
         if sys.stdout.isatty() ^ sys.stderr.isatty():  # if they're different, print to both to be safe
-            print("\nInterrupted after finishing password #", args.skip + passwords_tried)
+            print("\nInterrupted after finishing password #", args.skip + passwords_tried, skip_notice)
         os._exit(1)
 
     # Copy a global into local for a small speed boost
@@ -4829,7 +4996,8 @@ def main():
     else:
         est_secs_per_password /= min(verifying_threads, logical_cpu_cores)
 
-    # Count how many passwords there are (excluding skipped ones) so we can display and conform to ETAs
+    # Calculate or count how many passwords there are (excluding skipped ones) so we can display and conform to ETAs
+    calculated_count = None  # stays None if they were counted, and therefore passwords_count is exact
     if not args.no_eta:
 
         assert args.skip >= 0
@@ -4842,13 +5010,18 @@ def main():
             iterate_time = 0
         else:
             start = time.perf_counter()
-            passwords_count = count_and_check_eta(est_secs_per_password)
+            calculated_count, counting_reason = calculate_and_check_eta(est_secs_per_password)
+            if calculated_count:
+                passwords_count = calculated_count.total
+            else:
+                passwords_count = count_and_check_eta(est_secs_per_password, counting_reason)
             iterate_time = time.perf_counter() - start
-            if l_savestate:
-                if "total_passwords" in l_savestate:
-                    assert l_savestate["total_passwords"] == passwords_count, "main: saved password count matches actual count"
-                else:
-                    l_savestate["total_passwords"] = passwords_count
+            # (only an actual count is saved, so that it can be relied on when restoring)
+            if l_savestate and not calculated_count:
+                # (if duplicate checking has been turned off, this might have happened earlier than the last time)
+                assert dupcheck_limits or l_savestate.get("total_passwords", passwords_count) == passwords_count, \
+                    "main: saved password count matches actual count"
+                l_savestate["total_passwords"] = passwords_count
 
         if not args.dynamic_passwords_count:
             passwords_count -= args.skip
@@ -4884,7 +5057,8 @@ def main():
         print("Starting with password #", args.skip + 1)
     password_iterator, skipped_count = password_generator_factory(chunksize)
     if skipped_count < args.skip:
-        assert args.no_eta, "discovering all passwords have been skipped this late only happens if --no-eta"
+        assert args.no_eta or calculated_count, \
+            "discovering all passwords have been skipped this late only happens if they haven't been counted"
         return False, "Skipped all "+str(skipped_count)+" passwords, exiting"
     assert skipped_count == args.skip
 
@@ -4933,7 +5107,8 @@ def main():
             print("Searching for password ...")
         else:
             # If progressbar is unavailable, print out a time estimate instead
-            print("Will try {:,} passwords, ETA ".format(passwords_count), end="")
+            print("Will try {} passwords, ETA ".format(
+                calculated_count.format(passwords_count) if calculated_count else "{:,}".format(passwords_count)), end="")
             eta_hours    = eta_seconds // 3600
             eta_seconds -= 3600 * eta_hours
             eta_minutes  = eta_seconds // 60
@@ -5008,6 +5183,15 @@ def main():
         assert isinstance(chunksize,              numbers.Integral)
         est_passwords_per_5min = (est_passwords_per_5min // chunksize or 1) * chunksize
 
+    def update_progress():
+        if calculated_count and not calculated_count.is_exact:
+            # Duplicates aren't included in the calculation, but by now it's known how common they are
+            maxval = calculated_count.total
+            if password_dups:
+                maxval = int(maxval * password_dups.get_unique_ratio())
+            progress.maxval = max(maxval - args.skip, passwords_tried)
+        progress.update(passwords_tried)
+
     # Iterate through password_found_iterator looking for a successful guess
     password_found  = False
     passwords_tried = 0
@@ -5030,7 +5214,7 @@ def main():
                 passwords_tried += passwords_tried_last - 1  # just before the found password
                 if progress:
                     progress.next_update = 0  # force a screen update
-                    progress.update(passwords_tried)
+                    update_progress()
                     print()  # move down to the line below the progress bar
                 break
             passwords_tried += passwords_tried_last
@@ -5039,7 +5223,7 @@ def main():
                     progress.maxval = current_passwords_count.value
                     if passwords_counting_result.ready() and not passwords_counting_result.successful():
                         passwords_counting_result.get()
-                progress.update(passwords_tried)
+                update_progress()
             if l_savestate and passwords_tried % est_passwords_per_5min == 0:
                 do_autosave(args.skip + passwords_tried)
             # Check if --performance-duration has elapsed
@@ -5060,9 +5244,9 @@ def main():
         else:  # if the for loop exits normally (without breaking)
             if pool: pool.close()
             if progress:
-                if args.no_eta:
-                    progress.maxval = passwords_tried
-                else:
+                if args.no_eta or calculated_count:
+                    progress.maxval = passwords_tried  # now it's known
+                if not args.no_eta:
                     progress.widgets.pop()  # remove the ETA
                 progress.finish()
             if pool: pool.join()  # if not found, waiting for processes to exit gracefully isn't a problem
@@ -5088,9 +5272,10 @@ def main():
         elif pool:
             pool.close()
 
-        print("Interrupted after finishing password #", args.skip + passwords_tried, file=sys.stderr)
+        skip_notice = get_skip_notice()
+        print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
         if sys.stdout.isatty() ^ sys.stderr.isatty():  # if they're different, print to both to be safe
-            print("Interrupted after finishing password #", args.skip + passwords_tried)
+            print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice)
 
         if not handled and not isinstance(e, KeyboardInterrupt): raise
         password_found = None  # neither False nor True -- unknown

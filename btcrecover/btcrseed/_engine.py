@@ -923,7 +923,7 @@ def main(argv):
                 btcr_overrides[argkey] = args.__dict__[argkey]
 
         # These (valueless) flags are forwarded to btcrpass as typed overrides
-        for argkey in "no_eta", "no_progress", "skip_pre_start":
+        for argkey in "no_eta", "exact_count", "no_progress", "skip_pre_start":
             if args.__dict__[argkey]:
                 btcr_overrides[argkey] = True
 
