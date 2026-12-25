@@ -189,13 +189,14 @@ class WalletBitcoinj(object):
     def difficulty_info(self):
         return "scrypt N, r, p = {}, {}, {}".format(self._scrypt_n, self._scrypt_r, self._scrypt_p)
 
+    @wallet_dump.reports_errors
     def dump_privkeys(self, derived_key):
         from .. import bitcoinj_pb2
         pb_wallet = bitcoinj_pb2.Wallet()
         pb_wallet.ParseFromString(bytes(self.pb_wallet_filedata))
         
         from lib.cashaddress import base58
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             for key in pb_wallet.key:
                 privkey = _engine.aes256_cbc_decrypt(derived_key, key.encrypted_data.initialisation_vector,
                                                key.encrypted_data.encrypted_private_key)[:32]
@@ -304,8 +305,9 @@ class WalletCoinomi(WalletBitcoinj):
         return "cn"
 
     # This just dumps the wallet private keys
+    @wallet_dump.reports_errors
     def dump_privkeys(self, derived_key):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             logfile.write("Private Keys (BIP39 seed and BIP32 Root Key) are below...\n")
             mnemonic = _engine.aes256_cbc_decrypt(derived_key, self._mnemonic_iv, self._mnemonic)
             mnemonic = mnemonic.decode()[:-1]
@@ -476,8 +478,9 @@ class WalletMultiBitHD(WalletBitcoinj):
     # both before and after), is no longer supported as of btcrecover version 0.15.7
 
     # This just dumps the wallet private keys
+    @wallet_dump.reports_errors
     def dump_privkeys(self, derived_key, password):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             decrypted_data = _engine.aes256_cbc_decrypt(derived_key, self._iv, self._encrypted_data)
             padding_len = decrypted_data[-1]
 

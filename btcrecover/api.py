@@ -135,7 +135,10 @@ def recover_password(
         )
 
     if isinstance(password_found, str):
-        return PasswordRecoveryResult(STATUS_FOUND, True, password=password_found)
+        return PasswordRecoveryResult(
+            STATUS_FOUND, True, password=password_found,
+            message="\n".join(btcrpass.result_notices) or None,
+        )
     if password_found is False:
         return PasswordRecoveryResult(
             STATUS_NOT_FOUND, False, message=not_found_msg or None

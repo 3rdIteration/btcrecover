@@ -26,6 +26,7 @@ reassigned at runtime are always read as ``_engine.<name>``.
 """
 
 from ._wallet_common import *  # noqa: F401,F403
+from . import possible_passwords
 
 ############### Blockchain ###############
 
@@ -103,7 +104,8 @@ class WalletBlockchain(object):
         except (ValueError, UnicodeDecodeError):
             return None
 
-    def decrypt_wallet(self,password):
+    @wallet_dump.reports_errors
+    def decrypt_wallet(self, password):
         from lib.cashaddress import base58
 
         # Can't decrypt or dump an extract in any meaninful way...
@@ -128,8 +130,7 @@ class WalletBlockchain(object):
                    self._try_decrypt_old(password, iv, encrypted)
 
         if not data:
-            print("Warning: Failed to decrypt wallet for dumping (unknown encryption scheme)")
-            return
+            raise wallet_dump.DumpError("it can't be decrypted completely (unknown encryption scheme)")
 
         # Load and parse the now-decrypted wallet
         self._wallet_json = json.loads(data)
@@ -156,13 +157,15 @@ class WalletBlockchain(object):
             self.dump_privkeys()
 
     # This just dumps the wallet json as-is (regardless of whether the keys have been decrypted
+    @wallet_dump.reports_errors
     def dump_wallet(self):
-        with open(self._dump_wallet_file, 'a') as logfile:
-                logfile.write(json.dumps(self._wallet_json, indent=4))
+        with open(self._dump_wallet_file, 'a', encoding="utf_8") as logfile:
+            logfile.write(json.dumps(self._wallet_json, indent=4))
 
     # This just dumps the wallet private keys
+    @wallet_dump.reports_errors
     def dump_privkeys(self):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             logfile.write("Private Keys (For copy/paste in to Electrum) are below...\n")
 
             for key in self._wallet_json['keys']:
@@ -352,30 +355,12 @@ class WalletBlockchain(object):
         return "{:,} PBKDF2-{} iterations".format(self._iter_count or 10, self._crypto_prf.upper())
 
     def init_logfile(self):
-        with open(self._possible_passwords_file, 'a') as logfile:
-            logfile.write(
-        "\n\n" +
-        datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " New Recovery Started...\n" +
-        "This file contains passwords and blocks from passwords which `may` not exactly match those that "
-        "BTCRecover searches for by default. \n\n"
-        "Examples of successfully decrypted blocks will not just be random characters, "
-        "some examples of what correctly decryped blocks logs look like are:\n\n"
-        "Possible Password ==>btcr-test-password<== in Decrypted Block ==>{\n\"guid\" : \"9bb<==\n"
-        "Possible Password ==>testblockchain<== in Decrypted Block ==>{\"address_book\":<==\n"
-        "Possible Password ==>btcr-test-password<== in Decrypted Block ==>{\"tx_notes\":{},\"\n"
-        "Possible Password ==>Testing123!<== in Decrypted Block ==>{\"double_encrypt<==\n"
-        "\n"
-        "Note: The markers ==> and <== are not part of either your password or the decrypted block...\n\n"
-        "If the password works and was not correctly found, or your wallet detects a false positive, please report the decrypted block data at "
-        "https://github.com/3rdIteration/btcrecover/issues/\n\n")
-        print("* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *")
-        print("*                     Note for Blockchain.com Wallets...                *")
-        print("*                                                                       *")
-        print("*   Writing all `possibly matched` and fully matched Passwords &        *")
-        print("*   Decrypted blocks to ", self._possible_passwords_file)
-        print("*   This can be disabled with the --disablesavepossiblematches argument *")
-        print("* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *")
-        print()
+        possible_passwords.start_log(self, "Blockchain.com", (
+            ("btcr-test-password", "{\n\"guid\" : \"9bb"),
+            ("testblockchain", "{\"address_book\":"),
+            ("btcr-test-password", "{\"tx_notes\":{},\""),
+            ("Testing123!", "{\"double_encrypt"),
+        ))
 
     # A bit fragile because it assumes that some specific text is in the first encrypted block,
     # This was "guid" as of 6/2014 (since 12/2011)
@@ -385,44 +370,21 @@ class WalletBlockchain(object):
     # (see https://github.com/gurnec/btcrecover/issues/ that start with "double_encryption"
     # as per this issue here: https://github.com/3rdIteration/btcrecover/issues/96
     def check_blockchain_decrypted_block(self, unencrypted_block, password):
-        # Return True if
         if re.search(self.matchStrings, unencrypted_block):
-            try:
-                unencrypted_block.decode("ascii")
+            if unencrypted_block.isascii():
                 return True
-            except UnicodeDecodeError:  # Likely a false positive if we can't...
-                if self._savepossiblematches:
-                    with open(self._possible_passwords_file, 'a', encoding="utf_8") as logfile:
-                        logfile.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +
-                                      " Found Likely False Positive Password (with non-Ascii characters in decrypted block) ==>" +
-                                      password.decode("utf_8") +
-                                      "<== in Decrypted Block ==>" +
-                                      unencrypted_block.decode("utf-8", "ignore") +
-                                      "<==\n")
-                        print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                              "**NOTICE** Possible (Unlikely) Match Found, recorded in possible_passwords.log")
+            kind = "Found Likely False Positive Password (with non-Ascii characters in decrypted block)"
 
-        elif unencrypted_block[0] == ord("{"):
-            if b'"' in unencrypted_block[:4]: # If it really is a json wallet fragment, there will be a double quote in there within the first few characters...
-                try:
-                    # Try to decode the decrypted block to ascii, this will pretty much always fail on anything other
-                    # than the correct password
-                    unencrypted_block.decode("ascii")
-                    if self._savepossiblematches:
-                        with open(self._possible_passwords_file, 'a', encoding="utf_8") as logfile:
-                            logfile.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +
-                                          " Possible Password ==>" +
-                                          password.decode("utf_8") +
-                                          "<== in Decrypted Block ==>" +
-                                          unencrypted_block.decode("ascii") +
-                                          "<==\n")
-                            print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                                  "**NOTICE** Possible (Unlikely) Match Found, recorded in possible_passwords.log")
-                except UnicodeDecodeError:
-                    pass
+        # If it really is a json wallet fragment, there will be a double quote in there within the first few
+        # characters. It's pretty much always only ascii for the correct password.
+        elif unencrypted_block[0] == ord("{") and b'"' in unencrypted_block[:4] and unencrypted_block.isascii():
+            kind = "Possible Password"
+        else:
+            return False
 
-                            
-
+        if possible_passwords.log_match(self, kind, password, unencrypted_block):
+            print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                  "**NOTICE** Possible (Unlikely) Match Found, recorded in", self._possible_passwords_file)
         return False
 
     def return_verified_password_or_false(self, passwords): # Blockchain.com Main Password
@@ -539,6 +501,7 @@ class WalletBlockchainSecondpass(WalletBlockchain):
         decrypted = clear[:-pad_len]
         return decrypted
 
+    @wallet_dump.reports_errors
     def decrypt_wallet(self, password, iter_count, legacy_decrypt = False):
         from lib.cashaddress import base58
 
@@ -594,13 +557,15 @@ class WalletBlockchainSecondpass(WalletBlockchain):
             self.dump_privkeys()
 
     # This just dumps the wallet json as-is (regardless of whether the keys have been decrypted
+    @wallet_dump.reports_errors
     def dump_wallet(self):
-        with open(self._dump_wallet_file, 'a') as logfile:
-                logfile.write(json.dumps(self._wallet_json, indent=4))
+        with open(self._dump_wallet_file, 'a', encoding="utf_8") as logfile:
+            logfile.write(json.dumps(self._wallet_json, indent=4))
 
     # This just dumps the wallet private keys
+    @wallet_dump.reports_errors
     def dump_privkeys(self):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             logfile.write("Private Keys (For copy/paste in to Electrum) are below...\n")
 
             for key in self._wallet_json['keys']:

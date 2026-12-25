@@ -33,6 +33,8 @@ import compatibility_check, copy
 
 from btcrecover import btcrseed
 from btcrecover import success_alert
+from btcrecover.cli import print_encoded_result, print_result, print_result_notices
+from btcrecover.safe_output import escape_unprintable_characters, safe_print
 import sys, multiprocessing
 
 
@@ -227,6 +229,7 @@ if __name__ == "__main__":
         include_arguments,
     ) = _parse_batch_arguments(sys.argv)
 
+    escape_unprintable_characters()
     print()
     print("Starting", btcrseed.full_version())
 
@@ -309,42 +312,41 @@ if __name__ == "__main__":
             if skip_completed:
                 completed_seeds.add(seed_to_try)
             if not btcrseed.tk_root:  # if the GUI is not being used
-                print()
-                print(
+                safe_print()
+                safe_print(
                     "If this tool helped you to recover funds, please consider donating 1% of what you recovered, in your crypto of choice to:")
-                print("BTC: 37N7B7sdHahCXTcMJgEnHz7YmiR4bEqCrS ")
-                print("BCH: qpvjee5vwwsv78xc28kwgd3m9mnn5adargxd94kmrt ")
-                print("LTC: M966MQte7agAzdCZe5ssHo7g9VriwXgyqM ")
-                print("ETH: 0x72343f2806428dbbc2C11a83A1844912184b4243 ")
+                safe_print("BTC: 37N7B7sdHahCXTcMJgEnHz7YmiR4bEqCrS ")
+                safe_print("BCH: qpvjee5vwwsv78xc28kwgd3m9mnn5adargxd94kmrt ")
+                safe_print("LTC: M966MQte7agAzdCZe5ssHo7g9VriwXgyqM ")
+                safe_print("ETH: 0x72343f2806428dbbc2C11a83A1844912184b4243 ")
 
                 # Selective Donation Addressess depending on path being recovered... (To avoid spamming the dialogue with shitcoins...)
                 # TODO: Implement this better with a dictionary mapping in seperate PY file with BTCRecover specific donation addys... (Seperate from YY Channel)
                 if path_coin == 28:
-                    print("VTC: vtc1qxauv20r2ux2vttrjmm9eylshl508q04uju936n ")
+                    safe_print("VTC: vtc1qxauv20r2ux2vttrjmm9eylshl508q04uju936n ")
 
                 if path_coin == 22:
-                    print("MONA: mona1q504vpcuyrrgr87l4cjnal74a4qazes2g9qy8mv ")
+                    safe_print("MONA: mona1q504vpcuyrrgr87l4cjnal74a4qazes2g9qy8mv ")
 
                 if path_coin == 5:
-                    print("DASH: Xx2umk6tx25uCWp6XeaD5f7CyARkbemsZG ")
+                    safe_print("DASH: Xx2umk6tx25uCWp6XeaD5f7CyARkbemsZG ")
 
                 if path_coin == 121:
-                    print("ZEN: znUihTHfwm5UJS1ywo911mdNEzd9WY9vBP7 ")
+                    safe_print("ZEN: znUihTHfwm5UJS1ywo911mdNEzd9WY9vBP7 ")
 
                 if path_coin == 3:
-                    print("DOGE: DMQ6uuLAtNoe5y6DCpxk2Hy83nYSPDwb5T ")
+                    safe_print("DOGE: DMQ6uuLAtNoe5y6DCpxk2Hy83nYSPDwb5T ")
 
-                print()
-                print("Find me on Reddit @ https://www.reddit.com/user/Crypto-Guide")
-                print()
-                print(
+                safe_print()
+                safe_print("Find me on Reddit @ https://www.reddit.com/user/Crypto-Guide")
+                safe_print()
+                safe_print(
                     "You may also consider donating to Gurnec, who created and maintained this tool until late 2017 @ 3Au8ZodNHPei7MQiSVAWb7NB2yqsb48GW4")
-                print()
-                print("Seed found:", mnemonic_sentence)  # never dies from printing Unicode
-
-            # print this if there's any chance of Unicode-related display issues
-            if any(ord(c) > 126 for c in mnemonic_sentence):
-                print("HTML Encoded Seed:", mnemonic_sentence.encode("ascii", "xmlcharrefreplace").decode())
+                safe_print()
+                print_result("Seed found:", "HTML Encoded Seed:", mnemonic_sentence)
+                print_result_notices()
+            else:
+                print_encoded_result("HTML Encoded Seed:", mnemonic_sentence)
 
             if not btcrseed.tk_root:
                 success_alert.wait_for_user_to_stop()

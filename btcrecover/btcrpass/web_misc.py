@@ -128,8 +128,9 @@ class Wallettoastwallet(object):
         if not nacl_available:
             exit("Toastwallet Requires the nacl module, this can be installed via pip3 install pynacl")
 
+    @wallet_dump.reports_errors
     def dump_privkeys(self, hash1):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             logfile.write("Below are all of the accounts in the wallet, these private keys can be imported into XRP wallets like Xaman\nNickname      Address      Privkey\n")
             for account in self.wallet_json['accounts'].keys():
                 addr_salt = binascii.unhexlify(

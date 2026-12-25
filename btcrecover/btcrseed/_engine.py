@@ -1215,7 +1215,7 @@ def main(argv):
 
         if not listseeds:
             # Print Timestamp that this step occured
-            print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": Search Complete")
+            btcrpass.safe_print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": Search Complete")
 
             if mnemonic_found:
                 return " ".join(loaded_wallet.id_to_word(i) for i in mnemonic_found), loaded_wallet.get_path_coin()
