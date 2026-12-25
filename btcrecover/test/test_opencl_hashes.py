@@ -8,8 +8,12 @@ Inputs of every length are therefore hashed, on every OpenCL platform found.
 import functools
 import hashlib
 import os
+import re
 import sys
 import unittest
+
+from lib.opencl_brute import buffer_structs as buffer_structs_module
+from lib.opencl_brute.buffer_structs import buffer_structs
 
 MAX_HASH_LEN = 119  # the longest input the host code accepts for one hash
 
@@ -39,6 +43,37 @@ def opencl_platforms():
 def sample_bytes(length, seed=0):
     """Return *length* bytes of varied, printable, non-repeating text."""
     return bytes(33 + (i * 7 + i // 90 + length + seed) % 90 for i in range(length))
+
+
+class TestKernelSource(unittest.TestCase):
+    """Check the kernels' source code, which doesn't need OpenCL."""
+
+    # Array sizes in words, e.g. "ceilDiv(0, wordSize)"
+    EMPTY_BUFFER = re.compile(r"ceilDiv\(\s*0\s*,")
+
+    def test_no_empty_buffers(self):
+        # AMD's compiler rejects zero-length arrays, unlike NVIDIA's and PoCL's
+        for name, specify in (
+            ("md5", buffer_structs.specifyMD5),
+            ("sha1", buffer_structs.specifySHA1),
+            ("sha256", functools.partial(buffer_structs.specifySHA2, hashDigestSize_bits=256)),
+            ("sha512", functools.partial(buffer_structs.specifySHA2, hashDigestSize_bits=512)),
+        ):
+            for salt_size in (0, 1, 32):
+                with self.subTest(name=name, salt_size=salt_size):
+                    structs = buffer_structs()
+                    specify(self=structs, max_salt_bytes=salt_size)
+                    self.assertNotRegex(structs.code, self.EMPTY_BUFFER)
+                    self.assertGreaterEqual(structs.saltBufferSize_bytes, salt_size)
+                    self.assertEqual(structs.saltBufferSize_bytes % structs.wordSize, 0)
+
+    def test_no_empty_buffers_in_kernel_files(self):
+        folder = os.path.join(os.path.dirname(buffer_structs_module.__file__), "worker", "generic")
+        kernels = [name for name in os.listdir(folder) if name.endswith(".cl")]
+        self.assertTrue(kernels)
+        for name in kernels:
+            with self.subTest(name=name), open(os.path.join(folder, name)) as kernel:
+                self.assertNotRegex(kernel.read(), self.EMPTY_BUFFER)
 
 
 @unittest.skipUnless(opencl_platforms(), "requires OpenCL and a compatible device")

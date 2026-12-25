@@ -22,7 +22,6 @@
 #define inBufferSize ceilDiv(128, wordSize)
 #define outBufferSize ceilDiv(40, wordSize)
 #define saltBufferSize ceilDiv(8, wordSize)
-#define ctBufferSize ceilDiv(0, wordSize)
 
 //
 #define hashBlockSize_bytes ceilDiv(512, 8) /* Needs to be a multiple of 4, or 8 when we work with unsigned longs */
@@ -102,13 +101,6 @@ typedef struct {
     word length; // in bytes
     word buffer[saltBufferSize];
 } saltbuf;
-
-// ciphertext buffer, used in pbe.
-// no code relating to this in the opencl.py core, dealt with in signal_pbe_mac.cl as it's a special case
-typedef struct {
-    word length; // in bytes
-    word buffer[ctBufferSize];
-} ctbuf;
 
 
 

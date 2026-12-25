@@ -20,6 +20,11 @@ class buffer_structs:
         self.wordSize = 4
         
     def setMaxBufferSizes(self, max_in_bytes, max_out_bytes, max_salt_bytes=32, max_ct_bytes=0, max_pwd_bytes=32):
+        # OpenCL C forbids zero-length arrays, and AMD's compiler rejects them, so give
+        # the optional buffers at least one word, even if the kernel doesn't use them
+        max_salt_bytes = max(max_salt_bytes, self.wordSize)
+        max_ct_bytes = max(max_ct_bytes, self.wordSize)
+
         # Ensure each are a multiple of 4
         max_in_bytes += (-max_in_bytes % self.wordSize)
         max_out_bytes += (-max_out_bytes % self.wordSize)
