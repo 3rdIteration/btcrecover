@@ -10,7 +10,7 @@ If there isn't a [pre-made AddressDB](#pre-made-addressdb-files) for your blockc
 | Blockchain | Create it from |
 | -----------|----------------|
 | Bitcoin, Bitcoin Cash, Litecoin, Vertcoin, Monacoin | [The block files of a full node](#creating-an-addressdb-from-blockchain-data) |
-| Ethereum | [A snapshot of a node](#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot) (free, but a very large download), or [an address list from Google BigQuery](#generating-address-lists-from-google-bigquery) (which includes accounts that only have tokens) |
+| Ethereum | [An address list from Google BigQuery](#generating-address-lists-from-google-bigquery) (includes accounts that only have tokens), or [a snapshot of a node](#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot) (a very large download, but doesn't depend on Google). Both together is the most complete. |
 | BSC | [A snapshot of a node](#creating-an-addressdb-from-an-ethereum-or-bsc-snapshot) |
 | Dogecoin | [An address list from Google BigQuery](#generating-address-lists-from-google-bigquery) (only up to November 2024) |
 | Anything else that BTCRecover supports | [A list of addresses](#creating-an-addressdb-from-an-address-list), which can include addresses from multiple coins |
@@ -188,23 +188,46 @@ Note that an AddressDB smaller than 1 GiB uses about the same amount of RAM as t
 
 For Ethereum, and blockchains whose nodes are based on Geth such as Binance Smart Chain (BSC), an AddressDB can be created from a snapshot of a node. This is a copy of a node's files that is provided for setting up new ones quickly, so you don't have to run a node yourself. It includes every account which has a balance of ETH (or BNB, etc), or that has ever sent a transaction.
 
- 1. Download a snapshot which was created by Geth (or BSC's version of it), as those of other software such as Reth aren't supported. **Choose a pruned one if there is one,** because it's smaller and old blocks aren't used. These are some places which provide them:
-    * Ethereum: <https://ethpandaops.io/data/snapshots/>
-    * BSC: <https://github.com/bnb-chain/bsc-snapshots>. You only need the file with "base" in its name.
+This has been tested with complete snapshots of Ethereum and BSC. It should also work with other blockchains whose nodes are based on Geth.
 
- 2. Install the required modules:
+**1. Choose a snapshot.** It must have been created by Geth (or BSC's version of it), as those of other software such as Reth aren't supported. **Get a pruned one if there is one,** because it's smaller and old blocks aren't used. These are some places which provide them, with their approximate sizes in December 2026. The compressed file is all that has to fit on your drive.
 
-        pip3 install numpy lz4 zstandard cramjam
+| Blockchain | Where | Size |
+| -----------|-------|-----:|
+| Ethereum   | <https://ethpandaops.io/data/snapshots/>, choose Mainnet and Geth | 0.8 to 1.2 TB |
+| BSC        | <https://github.com/bnb-chain/bsc-snapshots>, only the file with "base" in its name is needed | 2 TB |
 
- 3. Create the AddressDB. The snapshot doesn't need to be extracted.
+**2. Download it.** Web browsers often stall with files of this size. These commands reconnect and continue until it's complete, and you can run them again if they are stopped:
 
-        python create-address-db.py --snapshot snapshot.tar.zst --dbfilename addresses-ETH.db
+    # Linux / macOS
+    until curl -L --fail -C - --speed-limit 1000 --speed-time 60 -o snapshot.tar.zst URL; do sleep 10; done
 
-This has to read the entire snapshot, so it takes several hours if it's on an HDD. It needs about 3 GB of RAM, and some temporary disk space, use `--temp-dir` to save this on a different drive.
+    # Windows PowerShell
+    do { curl.exe -L --fail -C - --speed-limit 1000 --speed-time 60 -o snapshot.tar.zst URL; if ($LASTEXITCODE) { Start-Sleep 10 } } while ($LASTEXITCODE)
+
+If the website has a checksum for the file, compare it before continuing.
+
+**3. Install the required modules:**
+
+    pip3 install numpy lz4 zstandard cramjam
+
+**4. Create the AddressDB.** The snapshot doesn't need to be extracted.
+
+    python create-address-db.py --snapshot snapshot.tar.zst --dbfilename addresses-ETH.db
+
+This needs about 3 GB of RAM, and some temporary disk space (use `--temp-dir` to save this on a different drive). The number of accounts can stay the same for an hour or more while old blocks are being read. As long as the file name which is displayed is changing, it's still working.
+
+| Snapshot            | Size     | Time (from an HDD) | Accounts    | AddressDB | Filter (RAM needed to use it) |
+| --------------------|---------:|-------------------:|------------:|----------:|------------------------------:|
+| Ethereum (Dec 2026) | 1.27 TB  | 2 hours 20 minutes | 440 million | 8.6 GB    | 1.5 GB                        |
 
 You can then check it using the lists for ETH and BSC in the `addressdb-checklists` folder, see [Checking/Validating AddressDBs](#checkingvalidating-addressdbs).
 
-**Accounts with only tokens aren't included,** unless they have also had a balance of ETH or sent a transaction. If you have a list of these, for example [from BigQuery](#generating-address-lists-from-google-bigquery), you can add it by using `--update` with `--inputlistfile`.
+**Accounts with only tokens aren't included,** unless they have also had a balance of ETH or sent a transaction. For Ethereum this is a lot of them, about 110 million in December 2026. To include these, get a list [from BigQuery](#generating-address-lists-from-google-bigquery) and create the AddressDB from both:
+
+    python create-address-db.py --snapshot snapshot.tar.zst --inputlistfile addresses-ETH-20261224 --dbfilename addresses-ETH.db
+
+You can also add a small list to an existing AddressDB by using `--update`, but that's very slow for hundreds of millions of addresses.
 
 Snapshots contain a hash of each address instead of the address itself, so each address that's checked is hashed too. This is done automatically. These AddressDBs can't be loaded by versions of BTCRecover from before this feature.
 

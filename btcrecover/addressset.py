@@ -461,6 +461,19 @@ def _add_from_lists(address_set, addresslistfile, forcegzip):
 
     
 
+class _KeccakAdder(object):
+    """Hashes addresses before adding them to an AddressSetBuilder, for which is_keccak is True"""
+
+    def __init__(self, address_set):
+        self._address_set = address_set
+
+    def __len__(self):
+        return len(self._address_set)
+
+    def add(self, address):
+        self._address_set.add(keccak(address))
+
+
 def _add_from_snapshot(address_set, snapshot):
     """Add the accounts in a snapshot of an Ethereum-like node to address_set"""
     from . import ethereum_snapshot
@@ -638,7 +651,8 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
     :type compact: bool
     :param temp_dir: where to save temporary files (default: the same folder as the database)
     :type temp_dir: str
-    :param snapshot: an Ethereum-like node's snapshot to use instead of block files, see ethereum_snapshot.py
+    :param snapshot: an Ethereum-like node's snapshot to use instead of block files, see ethereum_snapshot.py; the
+                     addresses in addresslistfile are included as well if both are specified
     :type snapshot: str
     """
 
@@ -678,6 +692,8 @@ def create_address_db(dbfilename, blockdir, table_len = None, startBlockDate="20
         if snapshot:
             address_set.is_keccak = True
             _add_from_snapshot(address_set, snapshot)
+            if addresslistfile:
+                _add_from_lists(_KeccakAdder(address_set), addresslistfile, forcegzip)
         elif addresslistfile:
             _add_from_lists(address_set, addresslistfile, forcegzip)
         else:

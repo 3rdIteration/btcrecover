@@ -53,7 +53,7 @@ if __name__ == "__main__":
     parser.add_argument("--blocks-enddate", default="3000-12-31", help="Ignore blocks later than the given date, format must be YYYY-MM-DD (Useful to keep DB size down)")
     parser.add_argument("--dbfilename",   nargs="?", default="addresses.db", help="the name of the database file (default: addresses.db)")
     parser.add_argument("--inputlistfile", help="The file that contains a list of addresses that will be used to create the addressDB file, or a folder of such files")
-    parser.add_argument("--snapshot", metavar="PATH", help="create the AddressDB from the snapshot of a node for Ethereum, or a blockchain based on it such as BSC. This is a .tar.lz4 or .tar.zst file, which doesn't need to be extracted, or an extracted folder")
+    parser.add_argument("--snapshot", metavar="PATH", help="create the AddressDB from the snapshot of a node for Ethereum, or a blockchain based on it such as BSC. This is a .tar.lz4 or .tar.zst file, which doesn't need to be extracted, or an extracted folder. Use --inputlistfile as well to include a list of addresses, e.g. those which only have tokens")
     parser.add_argument("--multifileinputlist", action="store_true", help="obsolete, use --inputlistfile with a folder instead")
     parser.add_argument("--forcegzip", action="store_true", help="Treat input list files as gzip'd files regardless of their extension")
     parser.add_argument("--compact", action="store_true", help="save the new database in the compact format, which needs less disk space, but can't be updated later or use a filter to reduce the RAM it needs")
@@ -76,7 +76,7 @@ if __name__ == "__main__":
     if args.make_filter and (args.update or args.compact or args.convert):
         parser.error("--make-filter can't be combined with --update, --compact or --convert")
 
-    if args.snapshot and (args.inputlistfile or args.update or args.make_filter or args.convert):
+    if args.snapshot and (args.update or args.make_filter or args.convert):
         parser.error("--snapshot can only be used to create a new AddressDB")
 
     if not args.no_pause:

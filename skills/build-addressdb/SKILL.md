@@ -43,8 +43,8 @@ Background and every option: `docs/Creating_and_Using_AddressDB.md`.
 | Ethereum including wallets with only tokens; or BTC, BCH, LTC, DOGE without a node | `load_skill("skills/build-addressdb/recipes/bigquery.md")` |
 | Any other coin that BTCRecover supports, with a list of addresses | "From a list", below |
 
-For the most complete Ethereum AddressDB, build it from a snapshot and then add
-the list from BigQuery to it.
+For the most complete Ethereum AddressDB, use a snapshot and a list from BigQuery
+together. The snapshot recipe explains how.
 
 ### From a list
 

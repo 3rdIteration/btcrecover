@@ -184,6 +184,14 @@ class TestEthereumSnapshot(unittest.TestCase):
                 file.write(data)
         self.check(self.create(self.path("geth")))
 
+    def test_create_with_list(self):
+        # Such as those which only have tokens; some are in both
+        archive = self.write_archive("test.tar", self.snapshot_files())
+        self.addresses += [self.random.getrandbits(160).to_bytes(20, "big") for _ in range(100)]
+        with open(self.path("list.txt"), "w") as list_file:
+            list_file.write("".join("0x" + address.hex() + "\n" for address in self.addresses[250:]))
+        self.check(self.create(archive, addresslistfile=self.path("list.txt")))
+
     def test_without_numpy(self):
         with mock.patch.dict("sys.modules", numpy=None):
             self.check(self.create(self.write_archive("test.tar", self.snapshot_files())))

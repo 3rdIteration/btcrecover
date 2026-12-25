@@ -65,7 +65,7 @@ python create-address-db.py --snapshot /path/snapshot.tar.zst --dbfilename /path
 ```
 
 * **Don't extract it.** `.tar.zst` and `.tar.lz4` are read directly.
-* Reading 1.6 TB from an HDD took about 2.5 hours.
+* Reading 1.3 TB of Ethereum from an HDD took 2 hours 20 minutes, and found 440 million accounts.
 * The count of accounts in the log can stay the same for an hour or more while it reads
   old blocks. This is normal, the file name at the end of each line should be changing.
 * Use the date of the snapshot in the name of the AddressDB.
@@ -75,15 +75,15 @@ The address in `ETH.txt` with the comment "ERC20 Transactions Only" might not be
 
 ## Adding token-only wallets
 
-Get a list from BigQuery (Ethereum only, see `recipes/bigquery.md`), and then:
+This is worthwhile for Ethereum, about 110 million addresses only have tokens. Get a list
+from BigQuery first (see `recipes/bigquery.md`), and then create the AddressDB from both:
 
 ```
-python create-address-db.py --update --inputlistfile /path/addresses-ETH-YYYYMMDD --dbfilename /path/addresses-ETH-YYYYMMDD.db
+python create-address-db.py --snapshot /path/snapshot.tar.zst --inputlistfile /path/addresses-ETH-YYYYMMDD --dbfilename /path/addresses-ETH-YYYYMMDD.db --temp-dir /path/temp
 ```
 
-Back up the AddressDB first, and have it on an SSD. If it says that it's full, build it
-again with `--dblength` set to one more than before (30 has room for 805 million
-addresses, and 31 for 1,610 million).
+Every address in `ETH.txt` must then be found. Don't use `--update` to add a list of
+hundreds of millions of addresses to an existing AddressDB, that can take days.
 
 ## Updating
 
