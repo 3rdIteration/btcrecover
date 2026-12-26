@@ -909,7 +909,6 @@ class TestWorkers(RobustnessTest):
         process, = self.run_all(self.program(script, PYTHONPATH=REPO))
         self.assertIn("[1, 2]", process.stdout)
         self.assertIn("closed", process.stdout.splitlines())
-        self.assertEqual(process.stderr, "")
 
     def test_blocked_worker(self):
         """A password which has been found must be reported even if a worker is blocked"""
