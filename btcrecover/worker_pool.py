@@ -39,6 +39,7 @@ import collections
 import contextlib
 import multiprocessing
 import multiprocessing.connection
+import multiprocessing.context
 import os
 import pickle
 import signal
@@ -105,8 +106,8 @@ def describe_exit_code(code):
 
 ################################### In the worker processes ###################################
 
-def _run_worker(index, is_restarted, functions, initargs, task_reader, task_lock, result_writer, result_lock,
-                states, current_tasks, current_items, connections_to_close):
+def _run_worker(_start_note, index, is_restarted, functions, initargs, task_reader, task_lock, result_writer,
+                result_lock, states, current_tasks, current_items, connections_to_close):
     function, function_by_steps, initializer = functions
     # These belong to the main process; if a copy of them stayed open here, it wouldn't be noticed when that has ended
     for connection in connections_to_close:
@@ -170,6 +171,22 @@ def _run_worker(index, is_restarted, functions, initargs, task_reader, task_lock
 
 ################################### In the main process ###################################
 
+class _StartNote:
+    """Notes the object which represents a new process while the arguments for it are pickled
+
+    Process.start() usually waits until the process has read them, and Process.kill() can't be used before that. But
+    if such a process was left alone, it would write a traceback about incomplete data once the main process ends.
+    """
+
+    def __init__(self, starting, index):
+        self._starting = starting
+        self._index = index
+
+    def __reduce__(self):
+        self._starting[self._index] = multiprocessing.context.get_spawning_popen()
+        return int, ()  # (the worker doesn't need it)
+
+
 class _Generation:
     """A set of workers with their pipes; it's replaced as a whole"""
 
@@ -181,6 +198,7 @@ class _Generation:
         self.connection_error = None
         self.crashed = []        # tuples of (index, exit code)
         self.processes = {}      # index -> Process
+        self._starting = {}      # the same for those which are still reading their arguments, see _StartNote
         self._ended_too_early = 0
         self._has_start_error = False
         self._is_closing = False
@@ -203,9 +221,11 @@ class _Generation:
         to_close = (self.task_writer, self.result_reader) if is_forked else ()
 
         def create_process(index):
+            # (the note must be the first one, because writing any of the others might have to wait)
             return context.Process(target=_run_worker, daemon=True, args=(
-                index, is_restarted, functions, initargs, self._task_reader, locks[0], self._result_writer, locks[1],
-                self.states, self.current_tasks, self.current_items, to_close))
+                _StartNote(self._starting, index), index, is_restarted, functions, initargs, self._task_reader,
+                locks[0], self._result_writer, locks[1], self.states, self.current_tasks, self.current_items,
+                to_close))
 
         # Usually, start() waits until the new process has read its arguments. This takes a while, and it could take
         # forever if the process is blocked, so don't wait for it here. But forking is quick, and it must be done
@@ -232,12 +252,16 @@ class _Generation:
                 process = self._create_process(index)
                 process.start()
             except Exception as e:  # there probably aren't enough resources, so don't try to start any more
-                self.start_error = e
-                self._has_start_error = True
-                self._must_not_start = True
+                if not self._must_not_start:  # (otherwise, it might just be the result of _end_starting())
+                    self.start_error = e
+                    self._has_start_error = True
+                    self._must_not_start = True
+                with self._lock:
+                    self._starting.pop(index, None)
                 return
             with self._lock:
                 self.processes[index] = process
+                self._starting.pop(index, None)
 
     @property
     def is_starting(self):
@@ -273,8 +297,12 @@ class _Generation:
             if not remaining and not is_starting:
                 return
             if remaining:
-                multiprocessing.connection.wait(
-                    [process.sentinel for process in remaining.values()], 0.1 if is_starting else None)
+                try:
+                    multiprocessing.connection.wait(
+                        [process.sentinel for process in remaining.values()], 0.1 if is_starting else None)
+                except OSError:
+                    if not self._is_closing:  # (otherwise, _end_starting() might have just closed one of them)
+                        raise
             else:
                 time.sleep(0.02)
             if self._is_closing:
@@ -293,14 +321,33 @@ class _Generation:
             if self.crashed:
                 return
 
+    def _end_starting(self):
+        """End the workers which are still reading their arguments, and usually also the threads that wait for them"""
+        deadline = time.monotonic() + EXIT_TIMEOUT
+        while time.monotonic() < deadline:
+            remaining = sum(starter.is_alive() for starter in self._starters)  # (count them first)
+            with self._lock:
+                starting = list(self._starting.values())
+            for process in starting:
+                try:
+                    process.kill()
+                    if process.poll() is not None:
+                        # On Windows, this process also has a handle for the other end of the pipe, so its thread
+                        # would still wait. Some versions of Python for Linux do the same, but this can't be changed.
+                        process.close()
+                        remaining -= 1
+                except (AttributeError, OSError):  # it doesn't exist yet
+                    pass
+            if remaining <= 0:
+                return
+            time.sleep(0.02)
+
     def _end_all(self):
         """End all of the workers, but wait at most a few seconds for each step: if one of them is blocked by a
         driver, or while it's starting, it must not block the main process as well"""
         self._must_not_start = True
         with self._end_lock:  # (the main thread and the watcher can do this at the same time)
-            deadline = time.monotonic() + EXIT_TIMEOUT
-            for starter in self._starters:
-                starter.join(max(deadline - time.monotonic(), 0))
+            self._end_starting()
             with self._lock:
                 processes = list(self.processes.values())
             for process in processes:

@@ -735,6 +735,31 @@ def load_blocked_wallet(folder, blocked_count):
     return wallet
 
 
+# A search which has ended while all but one of its workers are still starting
+SLOW_START_PROGRAM = """
+import os, time
+if __name__ != "__main__":
+    try:
+        os.close(os.open("first", os.O_CREAT | os.O_EXCL))
+    except FileExistsError:
+        time.sleep(8)
+from btcrecover import worker_pool
+
+def initialize(*_):
+    pass
+
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.set_start_method("spawn")
+    worker_pool.EXIT_TIMEOUT = 3
+    pool = worker_pool.WorkerPool(6, len, None, initialize, (b"x" * 1000000,))
+    print([result.value for result in pool.imap(["a", "ab"])])
+    start = time.monotonic()
+    pool.close()
+    print("closed" if time.monotonic() - start < 2.5 else "closed too slowly")
+"""
+
+
 class TestWorkers(RobustnessTest):
     """If a worker process dies, the search must not hang, and no passwords may be missed"""
 
@@ -760,8 +785,7 @@ class TestWorkers(RobustnessTest):
                 disable_security_warning_param=True)
             self.start_time = time.monotonic()
             result = btcrpass.main()
-        if not isinstance(wallet, BlockedAtStartWallet):
-            self.assertEqual(multiprocessing.active_children(), [])
+        self.assertEqual(multiprocessing.active_children(), [])
         return result, output.getvalue()
 
     def checked(self):
@@ -878,6 +902,14 @@ class TestWorkers(RobustnessTest):
                                                  BlockedAtStartWallet(self.folder, 100), threads=2)
         self.assertEqual(found, "correct")
         self.assertIn("can't be started (they are blocked)", output)
+
+    def test_end_while_others_are_starting(self):
+        """If a password is found this early, the other workers must not delay the end, or write a traceback"""
+        script = self.write("slow_start.py", SLOW_START_PROGRAM)
+        process, = self.run_all(self.program(script, PYTHONPATH=REPO))
+        self.assertIn("[1, 2]", process.stdout)
+        self.assertIn("closed", process.stdout.splitlines())
+        self.assertEqual(process.stderr, "")
 
     def test_blocked_worker(self):
         """A password which has been found must be reported even if a worker is blocked"""
