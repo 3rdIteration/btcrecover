@@ -19,6 +19,10 @@
   ```
   This rescans the repo and unions any newly-matching files into the exclusion list (existing/hand-added entries are preserved). Commit the updated `walletfinder-exclusionlist.txt`.
 
+## AddressDBs
+- If you are asked to **create, update or package an AddressDB**, follow [`skills/build-addressdb/SKILL.md`](skills/build-addressdb/SKILL.md). It has a recipe for each source of data.
+- If you change the options of `create-address-db.py`, `check-address-db.py` or `utilities/addrListsFromBigQuery.py`, or how they work, then update that skill and its recipes as well as [`docs/Creating_and_Using_AddressDB.md`](docs/Creating_and_Using_AddressDB.md).
+
 ## AI-Assisted Recovery Skill
 - If you are an AI agent helping a user **recover a wallet** with BTCRecover (rather than making code changes), follow the workflow in [`SKILL.md`](SKILL.md) at the repository root.
 - For installation guidance on where to drop `SKILL.md` for Claude Code, GitHub Copilot, ChatGPT or Cline, see [`docs/AI_Assisted_Recovery.md`](docs/AI_Assisted_Recovery.md).

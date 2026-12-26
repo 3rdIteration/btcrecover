@@ -92,7 +92,7 @@ if __name__ == "__main__":
 
     is_coincurve_loadable = test_passwords.can_load_coincurve()
     if is_coincurve_loadable:
-        from btcrecover.test     import test_api, test_seed_hmac, test_seeds, test_walletfinder, test_cli_usage
+        from btcrecover.test     import test_addressdb, test_addressdb_creation, test_addressdb_docs, test_api, test_bigquery_lists, test_ethereum_snapshot, test_seed_hmac, test_seeds, test_walletfinder, test_cli_usage
         from btcrecover.btcrseed import full_version
     else:
         from btcrecover.test     import test_walletfinder, test_cli_usage
@@ -278,6 +278,21 @@ if __name__ == "__main__":
         accumulate_results(results)
 
         results = main(test_seed_hmac, exit=False, buffer=not args.no_buffer).result
+        accumulate_results(results)
+
+        results = main(test_addressdb, exit=False, buffer=not args.no_buffer).result
+        accumulate_results(results)
+
+        results = main(test_addressdb_creation, exit=False, buffer=not args.no_buffer).result
+        accumulate_results(results)
+
+        results = main(test_addressdb_docs, exit=False, buffer=not args.no_buffer).result
+        accumulate_results(results)
+
+        results = main(test_bigquery_lists, exit=False, buffer=not args.no_buffer).result
+        accumulate_results(results)
+
+        results = main(test_ethereum_snapshot, exit=False, buffer=not args.no_buffer).result
         accumulate_results(results)
 
         print("\n** Testing library API and --json mode **")

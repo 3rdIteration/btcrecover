@@ -59,10 +59,43 @@ class WalletBase(object):
         _engine.disable_security_warnings = setflag
 
     @staticmethod
+    def _pubkey_hex_to_hash160(pubkey_hex):
+        """Convert a public key, as found in P2PK outputs, to the hash160 of its P2PKH address
+
+        :param pubkey_hex: a compressed or uncompressed public key in hex
+        :return: the hash160, or None if it isn't formatted like a public key
+        """
+        if not ((len(pubkey_hex) == 66 and pubkey_hex[:2] in ("02", "03")) or
+                (len(pubkey_hex) == 130 and pubkey_hex[:2] == "04")):
+            return None
+        try:
+            pubkey = binascii.unhexlify(pubkey_hex)
+        except binascii.Error as e:
+            raise ValueError("invalid public key '{}'".format(pubkey_hex)) from e
+        # Check for typos, i.e. that it's on the curve y^2 = x^3 + 7 (not all of the crypto backends do)
+        field_size = 2**256 - 2**32 - 977
+        x = int.from_bytes(pubkey[1:33], "big")
+        y_squared = (pow(x, 3, field_size) + 7) % field_size
+        if len(pubkey) == 65:
+            y = int.from_bytes(pubkey[33:], "big")
+            is_valid = max(x, y) < field_size and y * y % field_size == y_squared
+        else:
+            is_valid = x < field_size and pow(y_squared, (field_size - 1) // 2, field_size) == 1
+        if not is_valid:
+            raise ValueError("invalid public key '{}'".format(pubkey_hex))
+        # The other (un)compressed form of the public key intentionally isn't matched, because
+        # that would cause the private key to be reported in the wrong format for this one
+        return ripemd160(hashlib.sha256(pubkey).digest())
+
+    @staticmethod
     def _addresses_to_hash160s(addresses):
         hash160s = set()
         for address in addresses:
             hash160 = None
+            pubkey_hash160 = WalletBase._pubkey_hex_to_hash160(address)
+            if pubkey_hash160:
+                hash160s.add(pubkey_hash160)
+                continue
             if address[:1] == "r": # Convert XRP addresses to standard Bitcoin Legacy Addresses
                 address = base58_tools.b58encode(
                     base58_tools.b58decode(address, alphabet=base58_tools.XRP_ALPHABET)).decode()
@@ -92,11 +125,12 @@ class WalletBase(object):
                                     hash160 = binascii.unhexlify(encoding_mod.addr_bech32_to_pubkeyhash(address, prefix=None,  include_witver=False, as_hex=True))
                                 except Exception:
                                     hash160 = None
-                        else:
-                            print("Address not valid and unable to load modified bitcoinlib on this platform...")
 
             if hash160 is None:
-                raise ValueError("invalid address: " + address)
+                message = "invalid address: " + address
+                if not bundled_bitcoinlib_mod_available:
+                    message += " (or its type isn't supported, as the modified bitcoinlib can't be loaded)"
+                raise ValueError(message)
             hash160s.add(hash160)
         return hash160s
 

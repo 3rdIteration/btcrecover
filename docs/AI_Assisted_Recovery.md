@@ -197,6 +197,22 @@ and makes it easier for you to verify each step before continuing.
 
 ---
 
+## Building an AddressDB with an AI agent
+
+The `build-addressdb` skill teaches an agent how to create or update an
+[address database](Creating_and_Using_AddressDB.md), from choosing where to get the data
+through to checking the result. This doesn't involve any secrets, so any agent that can run
+commands on a computer with enough disk space can do it, including cloud-hosted ones.
+
+Example prompts:
+
+* *"Use the `build-addressdb` skill to create a Bitcoin AddressDB from my node in
+  /path/Bitcoin, and save it to /path/databases."*
+* *"Use the `build-addressdb` skill to update my Ethereum AddressDB. Tell me what it will
+  cost before you run anything on BigQuery."*
+
+---
+
 ## Claude Code (Anthropic's terminal coding agent)
 
 [Claude Code](https://docs.claude.com/en/docs/claude-code) automatically
@@ -329,7 +345,7 @@ asks the agent to prompt you about this once your funds are safe.
 ## See also
 
 * [`SKILL.md`](https://github.com/3rdIteration/btcrecover/blob/master/SKILL.md) — the actual skill the agent follows.
-* [`skills/`](https://github.com/3rdIteration/btcrecover/tree/master/skills) — sub-skills the main `SKILL.md` delegates to (install, build passwordlist/tokenlist, locate wallet file).
+* [`skills/`](https://github.com/3rdIteration/btcrecover/tree/master/skills) — sub-skills the main `SKILL.md` delegates to (install, build passwordlist/tokenlist, locate wallet file, build an AddressDB).
 * [`AGENTS.md`](https://github.com/3rdIteration/btcrecover/blob/master/AGENTS.md) — repository-wide guardrails AI agents must respect.
 * [Installing BTCRecover](INSTALL.md)
 * [Seed Recovery Quickstart](Seedrecover_Quick_Start_Guide.md)

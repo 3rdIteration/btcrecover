@@ -76,7 +76,7 @@ class WalletBrainwallet(object):
 
         from .. import btcrseed
         # Load addresses
-        from ..addressset import AddressSet
+        from ..addressdb import load_address_dbs
 
         input_address_p2sh = False
         input_address_standard = False
@@ -91,14 +91,12 @@ class WalletBrainwallet(object):
                     input_address_standard = True
         else:
             print("No Addresses Provided ... ")
-            print("Loading address database ...")
 
             if not addressdb:
                 print("No AddressDB specified, trying addresses.db")
                 addressdb = "addresses.db"
 
-            self.hash160s = AddressSet.fromfile(open(addressdb, "rb"))
-            print("Loaded", len(self.hash160s), "addresses from database ...")
+            self.hash160s = load_address_dbs(addressdb)
             input_address_p2sh = True
             input_address_standard = True
 
@@ -366,7 +364,7 @@ class WalletRawPrivateKey(object):
 
         from .. import btcrseed
         # Load addresses
-        from ..addressset import AddressSet
+        from ..addressdb import load_address_dbs
 
         input_address_p2sh = False
         input_address_standard = False
@@ -388,8 +386,7 @@ class WalletRawPrivateKey(object):
                         input_address_standard = True
 
         if addressdb:
-            self.hash160s = AddressSet.fromfile(open(addressdb, "rb"))
-            print("Loaded", len(self.hash160s), "addresses from database ...")
+            self.hash160s = load_address_dbs(addressdb)
             input_address_p2sh = True
             input_address_standard = True
 

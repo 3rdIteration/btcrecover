@@ -214,9 +214,7 @@ class WalletElectrum1(WalletBase):
             self._addrs_to_generate = address_limit
 
             if not self._known_hash160s:
-                print("Loading address database ...")
-                self._known_hash160s = AddressSet.fromfile(open(ADDRESSDB_DEF_FILENAME, "rb"))
-                print("Loaded", len(self._known_hash160s), "addresses from database ...")
+                self._known_hash160s = load_address_dbs(ADDRESSDB_DEF_FILENAME)
 
         return self
 

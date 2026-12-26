@@ -55,9 +55,8 @@ class WalletCardano(WalletBIP39):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -188,9 +187,8 @@ class WalletPyCryptoHDWallet(WalletBIP39):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 
@@ -247,9 +245,8 @@ class WalletEthereumValidator(WalletBIP39):
         # Create a btcrseed.WalletBIP39 object which will do most of the work;
         # this also interactively prompts the user if not enough command-line options were included
         if addressdb_filename:
-            from ..addressset import AddressSet
-            print("Loading address database ...")
-            hash160s = AddressSet.fromfile(open(addressdb_filename, "rb"))
+            from ..addressdb import load_address_dbs
+            hash160s = load_address_dbs(addressdb_filename)
         else:
             hash160s = None
 

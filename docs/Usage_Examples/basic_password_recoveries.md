@@ -378,6 +378,16 @@ The command below will attempt a recovery for a more modern (compresseed, native
 python btcrecover.py --rawprivatekey --addrs bc1qafy0ftpk5teeayjaqukyd244un8gxvdk8hl5j6 --wallet-type bitcoin --max-tokens 1 --tokenlist ./docs/Usage_Examples/btc_privkey_tokenlist.txt
 ```
 
+**Pay-to-Public-Key (P2PK)**
+
+Very old transactions, including most mining rewards from 2009 and 2010, were paid directly to a public key instead of to an address. If you only have the public key (66 or 130 hexadecimal characters, starting with 02, 03 or 04), use it with --addrs in place of an address. If a block explorer displays an address for the transaction then you can use that instead. Use the public key exactly as it is in the transaction, as its compressed and uncompressed forms aren't interchangeable.
+
+```
+python btcrecover.py --rawprivatekey --addrs 04d63d6470c91ccf16f654ede7b89fbbb93f6e39d03e5068153f789994c01a616bc780d2a68847cd2cbe1c8c3c3e0f2a8de4425d1e6c229df089cdfd888d828fb5 --wallet-type bitcoin --max-tokens 1 --tokenlist ./docs/Usage_Examples/btc_privkey_tokenlist.txt
+```
+
+This also works for brainwallets, and with seedrecover.py for Bitcoin-like wallet types.
+
 You can also do raw private key repair, even if you don't have a record of the corresponding address, through using an AddressDB. (Also works for Eth, BCH, etc...)
 
 ```

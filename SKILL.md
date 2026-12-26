@@ -263,8 +263,9 @@ AddressDB policy:
 * If user has no reliable address/xpub, check pre-made AddressDB at
   `https://cryptoguide.tips/btcrecover-addressdbs/` first.
 * Do not push AddressDB when user has a confident address/xpub.
-* If no pre-made DB exists, manual AddressDB creation can still make recovery
-  practical; guide via `docs/Creating_and_Using_AddressDB.md`.
+* If no pre-made DB exists, or it's older than the wallet, then creating one can
+  still make recovery practical: `load_skill("skills/build-addressdb/SKILL.md")`.
+  This only uses public data. Do it before any step which involves secrets.
 
 ### 1c) Wallet-file password recoveries — feasibility
 

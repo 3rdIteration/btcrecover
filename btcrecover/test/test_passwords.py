@@ -4195,6 +4195,60 @@ class Test12BrainwalletDecryption(unittest.TestCase):
 
 # Raw Private Key Wallets
 class Test13RawPrivateKeyRecovery(unittest.TestCase):
+    # P2PK outputs contain a public key instead of an address
+    P2PK_PRIVKEY = "1ADF94484E9C820D69BC9770542B678DB677E7C354DC4BD27D7E9AC351698CB7"
+    P2PK_COMPRESSED = "025ba950b7c365e682fd79e8ce5bbece1a8c6fc09382b38aab5f5da18ecfcfed19"
+    P2PK_UNCOMPRESSED = ("045ba950b7c365e682fd79e8ce5bbece1a8c6fc09382b38aab5f5da18ecfcfed19"
+                         "5a2985145677c2c040b43f5340f5ba662393184ba1c9d849c48d5c1385588280")
+
+    def test_rawprivatekey_Btc_p2pk(self):
+        correct_pw = tstr(self.P2PK_PRIVKEY)
+        wrong_pw = tstr("5db77aa7aea5ea7d6b4c64dab219972cf4763d4937d3e6e17f580436dcb10d36")
+        for pubkey, compressed in ((self.P2PK_COMPRESSED, True), (self.P2PK_UNCOMPRESSED, False),
+                                   (self.P2PK_UNCOMPRESSED.upper(), False)):
+            with self.subTest(pubkey=pubkey):
+                wallet = btcrpass.WalletRawPrivateKey(addresses=[pubkey], crypto='bitcoin')
+                self.assertEqual(wallet.return_verified_password_or_false((wrong_pw,)), (False, 1))
+                self.assertEqual(wallet.return_verified_password_or_false(
+                    (wrong_pw, correct_pw, wrong_pw)), (correct_pw, 2))
+                # Only the same form of the public key matches
+                wallet = btcrpass.WalletRawPrivateKey(addresses=[pubkey], check_compressed=not compressed,
+                                                      check_uncompressed=compressed, crypto='bitcoin')
+                self.assertEqual(wallet.return_verified_password_or_false((correct_pw,)), (False, 1))
+
+    def test_rawprivatekey_Btc_p2pk_WIF(self):
+        # The result must be in the format which matches the public key, regardless of the one that was
+        # tried, otherwise a wallet which it's imported into would look for a different address
+        from lib.cashaddress import base58
+        privkey = bytes.fromhex(self.P2PK_PRIVKEY)
+        uncompressed_wif = base58.b58encode_check(b"\x80" + privkey)
+        compressed_wif = base58.b58encode_check(b"\x80" + privkey + b"\1")
+        for pubkey, expected in ((self.P2PK_COMPRESSED, compressed_wif), (self.P2PK_UNCOMPRESSED, uncompressed_wif)):
+            wallet = btcrpass.WalletRawPrivateKey(addresses=[pubkey], crypto='bitcoin')
+            for tried in (compressed_wif, uncompressed_wif):
+                self.assertEqual(wallet.return_verified_password_or_false((tried,)), (expected, 1))
+
+    def test_brainwallet_p2pk(self):
+        # The public key for the brainwallet "btcr-test-password"
+        privkey = hashlib.sha256(b"btcr-test-password").digest()
+        for compressed in (True, False):
+            pubkey = btcrpass.privkey_to_pubkey(privkey, compressed=compressed).hex()
+            wallet = btcrpass.WalletBrainwallet(addresses=[pubkey])
+            wallet.opencl = False
+            self.assertEqual(wallet.return_verified_password_or_false(
+                (tstr("wrong"), tstr("btcr-test-password"))), (tstr("btcr-test-password"), 2))
+
+    def test_p2pk_pubkey_to_address(self):
+        # The public key which was paid by block 1, and its address according to block explorers
+        pubkey = ("0496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52"
+                  "da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858ee")
+        from btcrecover import btcrseed
+        to_hash160s = btcrseed.WalletBase._addresses_to_hash160s
+        self.assertEqual(to_hash160s(["12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX"]), to_hash160s([pubkey]))
+        for invalid in (pubkey[:-1] + "f", pubkey[:-1] + "x", "02" + "0" * 63 + "5", "02" + "f" * 64):
+            with self.assertRaisesRegex(ValueError, "invalid public key"):
+                to_hash160s([invalid])
+
     def test_rawprivatekey_Eth(self):
         wallet = btcrpass.WalletRawPrivateKey(addresses=['0xB9644424F9E639D1D0F27C4897e696CC324948BB'],
                                             check_compressed=True,
