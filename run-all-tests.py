@@ -65,6 +65,17 @@ if __name__ == "__main__":
     import tempfile
     from pathlib import Path
 
+    # Add new arguments to those already provided by main()
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--no-buffer", action="store_true")
+    parser.add_argument("--no-pause",  action="store_true")
+    # Test every password length with every type of wallet, which takes much longer
+    parser.add_argument("--every-length", action="store_true")
+    args, unparsed_args = parser.parse_known_args()
+    sys.argv[1:] = unparsed_args
+    if args.every_length:  # This must be set before the tests are imported
+        os.environ["BTCRECOVER_TEST_EVERY_LENGTH"] = "1"
+
     from btcrecover.test import (
         test_benchmark,
         test_benchmark_docs,
@@ -86,13 +97,6 @@ if __name__ == "__main__":
     else:
         from btcrecover.test     import test_walletfinder, test_cli_usage
         from btcrecover.btcrpass import full_version
-
-    # Add two new arguments to those already provided by main()
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--no-buffer", action="store_true")
-    parser.add_argument("--no-pause",  action="store_true")
-    args, unparsed_args = parser.parse_known_args()
-    sys.argv[1:] = unparsed_args
 
     # By default, pause before exiting
     if not args.no_pause:

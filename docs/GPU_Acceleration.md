@@ -59,7 +59,12 @@ Automatic selection can also be disabled entirely by setting the environment var
 `BTCRECOVER_AUTO_BACKEND=0`, which is what the test suite does so that its many short
 runs don't each probe the GPU.
 Set `BTCRECOVER_SKIP_GPU_TESTS=1` to skip GPU tests when the card is occupied.
-On a free GPU, unset it and run `python run-all-tests.py --no-pause`; the new
+Add `--every-length` (or set `BTCRECOVER_TEST_EVERY_LENGTH=1`) to test every type of
+wallet with every password length up to 257 bytes, e.g. on a new type of GPU. This takes
+much longer, as slow wallets are normally only tested with the most error-prone lengths:
+the full run took 2 hours 13 minutes on an Apple M1 and 2 hours 34 minutes on an AMD
+Radeon 8060S.
+On a free GPU, unset `BTCRECOVER_SKIP_GPU_TESTS` and run `python run-all-tests.py --no-pause`; the new
 Blockchain.com v5 test can also be run alone with
 `python -m unittest btcrecover.test.test_passwords.TestBlockchainV5 -v`.
 

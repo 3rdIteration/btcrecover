@@ -77,6 +77,18 @@ BOUNDARIES = (
 )
 FEW_BOUNDARIES = (0, 1, 27, 28, 31, 32, 33, 55, 56, 63, 64, 65, 119, 127, 128)
 
+# Slow wallet types normally only use some of the lengths, but this tests them all, as
+# does "run-all-tests.py --every-length"
+TEST_EVERY_LENGTH = os.environ.get("BTCRECOVER_TEST_EVERY_LENGTH") == "1"
+
+
+def lengths_to_test(lengths, every_length=TEST_EVERY_LENGTH):
+    """Return these password lengths, or all of them if that was asked for."""
+    if not every_length:
+        return lengths
+    # Some types of wallets can't have an empty password
+    return EVERY_LENGTH if 0 in lengths else EVERY_LENGTH[1:]
+
 
 class Generator:
     """How to make one type of wallet, and what to expect of it."""
@@ -86,7 +98,7 @@ class Generator:
         self.make = make
         self.wallet_class = wallet_class
         self.source = source
-        self.lengths = lengths
+        self.lengths = lengths_to_test(lengths)
         self.opencl = opencl
         self.needs = needs
         self.options = options
@@ -115,6 +127,7 @@ def generates(wallet_class, source, lengths=EVERY_LENGTH, opencl=0, needs=(),
 
     source: the spec or vendor code that the function follows
     lengths: the password lengths to test, fewer if checking a password is slow
+        (see TEST_EVERY_LENGTH)
     opencl: the longest password, in bytes, that the OpenCL code accepts, if any
     needs: Python modules that are required, either here or by BTCRecover
     ascii_only: whether the vendor only allows ASCII passwords

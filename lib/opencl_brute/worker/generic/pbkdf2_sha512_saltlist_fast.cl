@@ -297,8 +297,9 @@ __kernel void pbkdf2_saltlist(__global const pwdbuf *pwdbuffer_arg, __global inb
     unsigned long state_in[8], state_out[8];
     build_key_states(pwdBuffer, pwdLen_bytes, kcopy, state_in, state_out);
 
+    // The salts are in inbuffer here, so they can be longer than saltBufferSize
     word saltLen_bytes = inbuffer[idx].length;
-    unsigned long mbuf[saltBufferSize + 18];
+    unsigned long mbuf[inBufferSize + 18];
     const int saltWords = ceilDiv((unsigned int)saltLen_bytes, 8u);
     for (int j = 0; j < saltWords; j++)
         mbuf[j] = inbuffer[idx].buffer[j];

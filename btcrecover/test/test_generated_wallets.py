@@ -517,6 +517,17 @@ class TestGenerators(unittest.TestCase):
         for name, generator in GENERATORS.items():
             self.assertGreater(len(generator.source), 5, name)
 
+    def test_every_length_option(self):
+        every_length = wallet_generators.EVERY_LENGTH
+        for lengths, expected in (
+            (wallet_generators.BOUNDARIES, every_length),
+            (wallet_generators.BIP38_LENGTHS, every_length[1:]),
+        ):
+            self.assertIs(wallet_generators.lengths_to_test(lengths, False), lengths)
+            tested = wallet_generators.lengths_to_test(lengths, True)
+            self.assertEqual(tested, expected)
+            self.assertLessEqual(set(lengths), set(tested))
+
     def test_password_lengths(self):
         for style in STYLES:
             for length in range(258):
