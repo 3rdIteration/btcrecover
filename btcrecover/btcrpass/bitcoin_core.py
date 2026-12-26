@@ -472,8 +472,10 @@ class WalletMultiBit(object):
         self.__dict__ = state
 
     # This just dumps the wallet private keys for Android Wallets
-    def dump_privkeys(self, wallet_data):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+    @wallet_dump.reports_errors
+    def dump_privkeys(self, key1, key2, iv):
+        wallet_data = _engine.aes256_cbc_decrypt(key1 + key2, iv, self._encrypted_wallet)
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             from .. import bitcoinj_pb2
             global pylibscrypt
             import lib.pylibscrypt as pylibscrypt
@@ -490,8 +492,9 @@ class WalletMultiBit(object):
             logfile.write("Android Wallet Mnemonic: '" + mnemonic.decode() + "' derivation path: m/0'")
 
     # This just dumps the wallet private keys for Multibit Classic, Multidoge Wallets
+    @wallet_dump.reports_errors
     def dump_privkeys_keybackup(self, key1, key2, iv):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             decrypted_wallet = _engine.aes256_cbc_decrypt(key1 + key2, iv, self._encrypted_wallet).decode().splitlines()
             for line in decrypted_wallet:
                 try:
@@ -592,12 +595,7 @@ class WalletMultiBit(object):
                     else:
                         print("Notice: Found Bitcoin for Android Wallet Password")
                         if self._dump_privkeys_file:
-                            #try:
-                            if True:
-                                wallet_data = l_aes256_cbc_decrypt(key1 + key2, iv, self._encrypted_wallet)
-                                self.dump_privkeys(wallet_data)
-                            #except:
-                            #    print("Unable to decode wallet mnemonic (common for very old wallets)")
+                            self.dump_privkeys(key1, key2, iv)
 
                         return orig_passwords[count - 1], count
                 #
@@ -666,12 +664,7 @@ class WalletMultiBit(object):
                     else:
                         print("Notice: Found Bitcoin for Android Wallet Password")
                         if self._dump_privkeys_file:
-                            #try:
-                            if True:
-                                wallet_data = l_aes256_cbc_decrypt(key1 + key2, iv, self._encrypted_wallet)
-                                self.dump_privkeys(wallet_data)
-                            #except:
-                            #    print("Unable to decode wallet mnemonic (common for very old wallets)")
+                            self.dump_privkeys(key1, key2, iv)
 
                         return arg_passwords[count - 1], count
                 #

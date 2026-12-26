@@ -28,7 +28,7 @@ security-warning flags) are always read as ``_engine.<name>`` in the
 family modules, never imported by value.
 """
 
-from . import _engine
+from . import _engine, wallet_dump
 
 import base64
 import binascii
@@ -103,7 +103,7 @@ except ImportError:
     pass
 
 __all__ = [
-    "_engine", "btcrecover",
+    "_engine", "btcrecover", "wallet_dump",
     "base64", "binascii", "collections", "contextlib", "datetime", "functools",
     "hashlib", "io", "itertools", "json", "math", "os", "re", "struct", "sys",
     "AES", "GROUP_ORDER_INT", "MAX_WALLET_FILE_SIZE", "Mnemonic",

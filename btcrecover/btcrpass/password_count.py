@@ -47,6 +47,7 @@ import os
 import random
 import typing
 
+from .. import text_files
 from . import _engine
 
 
@@ -161,6 +162,13 @@ def _contractions(match, prefix, postfix):
 
 def count_expansions(text):
     """Return the number of passwords expand_wildcards_generator() creates from a complete password."""
+    # At its start, there's nothing which a backreference could copy
+    while (match := _engine.get_wildcard_re().match(text)) and match.group("bref"):
+        text = text[match.end():]
+    return _count_expansions(text)
+
+
+def _count_expansions(text):
     scanned = _scan_wildcards(text)
     if not scanned.is_contracting:
         total = scanned.expansions
@@ -170,13 +178,13 @@ def count_expansions(text):
 
     for name in scanned.same_value:
         pieces = _engine.split_at_same_value_wildcard(text, "%" + name)
-        return sum(count_expansions(item.join(pieces)) for item in _same_value_wildcard_items(name))
+        return sum(_count_expansions(item.join(pieces)) for item in _same_value_wildcard_items(name))
     match   = _engine.get_wildcard_re().search(text)
     postfix = text[match.end():]
     if not match.group("bref") and match.group("type") in ("<", ">", "-"):
-        return sum(count_expansions(postfix[right:])
+        return sum(_count_expansions(postfix[right:])
                    for left, right in _contractions(match, text[:match.start()], postfix))
-    return _scan_wildcards(match.group()).expansions * count_expansions(postfix)
+    return _scan_wildcards(match.group()).expansions * _count_expansions(postfix)
 
 
 def _random_expansion(text, rng):
@@ -200,7 +208,7 @@ def _random_expansion(text, rng):
                 done += done[-position]
         elif match.group("type") in ("<", ">", "-"):
             choices = list(_contractions(match, prefix, text))
-            weights = [count_expansions(text[right:]) for left, right in choices]
+            weights = [_count_expansions(text[right:]) for left, right in choices]
             if not any(weights):
                 return None
             left, right = choices[_weighted_index(weights, rng)]
@@ -978,6 +986,8 @@ def _count_passwordlist(variations):
         filenames = _passwordlist_filenames()
         if any(filename.endswith(".gz") for filename in filenames):
             raise CountingRequired("the passwordlist is compressed")
+        if any(text_files.get_encoding(filename) != "utf_8_sig" for filename in filenames):
+            raise CountingRequired("the passwordlist isn't encoded in UTF-8")
         sizes = [os.path.getsize(filename) for filename in filenames]
         if sum(sizes) <= MAX_FILE_IN_RAM:
             lines = []

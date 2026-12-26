@@ -31,7 +31,7 @@ from typing import AnyStr, List, Optional, Sequence, Tuple, TypeVar, Union
 
 # Import modules bundled with BTCRecover
 from .. import aezeed, btcrpass
-from .. import success_alert
+from .. import success_alert, text_files
 from . import cli
 from ..addressset import AddressSet
 from lib.bitcoinlib import encoding
@@ -79,12 +79,10 @@ from btcrecover.crypto_backends import (
 )
 
 # Import optional modules
-module_opencl_available = False
 try:
     from lib.opencl_brute import opencl
     from lib.opencl_brute.opencl_information import opencl_information
     import pyopencl
-    module_opencl_available = True
 except:
     pass
 
@@ -261,13 +259,27 @@ def compress_pubkey(uncompressed_pubkey):
     return chr((uncompressed_pubkey[-1] & 1) + 2).encode() + uncompressed_pubkey[1:33]
 
 
+# The folder which contains derivationpath-lists
+BTCRECOVER_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 def load_pathlist(pathlistFile):
-    with open(pathlistFile, "r") as pathlist_file:
+    # The lists which belong to BTCRecover must also be found if it's started from a different folder
+    if not os.path.exists(pathlistFile):
+        bundled_file = os.path.join(BTCRECOVER_DIR, pathlistFile)
+        if os.path.exists(bundled_file):
+            pathlistFile = bundled_file
+    with open_text_file(pathlistFile) as pathlist_file:
         return [line.split("#")[0].strip() for line in pathlist_file
                 if line.strip() and line[0] != '#']
 
+def open_text_file(filename):
+    try:
+        return text_files.open_text_file(filename)
+    except OSError as e:
+        btcrpass.error_exit("can't open the file:", e)
+
 def load_passphraselist(passphraselistFile):
-    with open(passphraselistFile, "r") as passphraselist_file:
+    with open_text_file(passphraselistFile) as passphraselist_file:
         return passphraselist_file.read().splitlines()
 
 import hmac
@@ -433,6 +445,9 @@ def replace_wrong_word(mnemonic_ids, i):
 #               full word list, and significantly increases the search time
 #   min_typos - min number of mistakes to apply to each guess
 num_inserts = num_deletes = 0
+# Explains which seeds have been skipped by the last call to main(), and how many of these could be correct
+unchecked_notices = []
+unchecked_count = 0
 def run_btcrecover(typos, big_typos = 0, min_typos = 0, is_performance = False, extra_args = [], arg_overrides = None, tokenlist = None, passwordlist = None, listpass = None, min_tokens = None, max_tokens = None, mnemonic_length = None, seed_transform_wordswaps = None, seed_transform_trezor_common_mistakes = None, keep_tokens_order = False):
     if typos < 0:  # typos == 0 is silly, but causes no harm
         raise ValueError("typos must be >= 0")
@@ -442,6 +457,8 @@ def run_btcrecover(typos, big_typos = 0, min_typos = 0, is_performance = False, 
         raise ValueError("typos includes big_typos, therefore it must be >= big_typos")
     # min_typos < 0 is silly, but causes no harm
     # typos < min_typos is an error; it's checked in btcrpass.parse_arguments()
+
+    global unchecked_count
 
     # Local copies of globals whose changes should only be visible locally
     l_num_inserts = num_inserts
@@ -595,6 +612,12 @@ def run_btcrecover(typos, big_typos = 0, min_typos = 0, is_performance = False, 
         elif not_found_msg is None:
             return None  # An error occurred or Ctrl-C was pressed inside btcrpass.main()
 
+        unchecked_notice = btcrpass.unchecked_passwords.get_notice()
+        if unchecked_notice:
+            print("Warning:", unchecked_notice, file=sys.stderr)
+            unchecked_notices.append(unchecked_notice)
+            unchecked_count += btcrpass.unchecked_passwords.failed
+
     return False  # No error occurred; the mnemonic wasn't found
 
 
@@ -637,7 +660,9 @@ def build_search_phases(wallet, phase, phase_transform):
 
 
 def main(argv):
-    global loaded_wallet
+    global loaded_wallet, unchecked_count
+    unchecked_notices.clear()
+    unchecked_count = 0
     loaded_wallet = wallet_type = None
     create_from_params     = {}  # additional args to pass to wallet_type.create_from_params()
     config_mnemonic_params = {}  # additional args to pass to wallet.config_mnemonic()
@@ -693,6 +718,7 @@ def main(argv):
         if args.version: sys.exit(0)
 
         if args.opencl_info:
+            btcrpass.check_opencl()
             info = opencl_information()
             info.printfullinfo()
             exit(0)
@@ -1087,8 +1113,7 @@ def main(argv):
         loaded_wallet.opencl_context_pbkdf2_sha512 = -1
         # Parse and syntax check all of the GPU related options
         if args.enable_opencl:
-            if not module_opencl_available:
-                exit("\nERROR: Cannot Load pyOpenCL, see the installation guide at https://btcrecover.readthedocs.io/en/latest/GPU_Acceleration/")
+            btcrpass.check_opencl(args.opencl_platform)
 
             if not hasattr(loaded_wallet, "_return_verified_password_or_false_opencl"):
                 btcrpass.error_exit("Wallet Type: " + loaded_wallet.__class__.__name__ + " does not support OpenCL acceleration")
@@ -1215,7 +1240,7 @@ def main(argv):
 
         if not listseeds:
             # Print Timestamp that this step occured
-            print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": Search Complete")
+            btcrpass.safe_print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ": Search Complete")
 
             if mnemonic_found:
                 return " ".join(loaded_wallet.id_to_word(i) for i in mnemonic_found), loaded_wallet.get_path_coin()
@@ -1225,6 +1250,9 @@ def main(argv):
                 pass
             else:
                 print(" Seed not found" + ( ", sorry..." if phase_num==len(phases) else "" ))
+                if unchecked_count and phase_num == len(phases):
+                    print(" But {:,} seed(s) couldn't be checked because of errors, see the warnings above."
+                          .format(unchecked_count))
 
     return False, None  # No error occurred; the mnemonic wasn't found
 

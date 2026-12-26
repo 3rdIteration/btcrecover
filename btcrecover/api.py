@@ -49,6 +49,7 @@ class PasswordRecoveryResult:
     found: bool
     password: Optional[str] = None
     message: Optional[str] = None
+    unchecked: int = 0  # how many passwords couldn't be checked because of errors
 
     def to_dict(self) -> dict:
         return {"tool": "password", **asdict(self)}
@@ -63,6 +64,7 @@ class SeedRecoveryResult:
     mnemonic: Optional[str] = None
     path_coin: Optional[int] = None
     message: Optional[str] = None
+    unchecked: int = 0  # how many seeds couldn't be checked because of errors
 
     def to_dict(self) -> dict:
         return {"tool": "seed", **asdict(self)}
@@ -127,6 +129,8 @@ def recover_password(
         with _maybe_quiet(quiet):
             btcrpass.parse_arguments(_strip_json_flag(argv))
             password_found, not_found_msg = btcrpass.main()
+    except btcrpass.WorkerInitializationError as e:  # e.g. OpenCL can't be started
+        return PasswordRecoveryResult(STATUS_ERROR, False, message=str(e))
     except SystemExit as e:
         # argparse (bad/--help args) and a few hard-stops call sys.exit(); at a
         # library boundary that should be a structured error, not a process kill.
@@ -135,14 +139,20 @@ def recover_password(
         )
 
     if isinstance(password_found, str):
-        return PasswordRecoveryResult(STATUS_FOUND, True, password=password_found)
+        return PasswordRecoveryResult(
+            STATUS_FOUND, True, password=password_found,
+            message="\n".join(btcrpass.result_notices) or None,
+        )
     if password_found is False:
         return PasswordRecoveryResult(
-            STATUS_NOT_FOUND, False, message=not_found_msg or None
+            STATUS_NOT_FOUND, False, message=not_found_msg or None,
+            unchecked=btcrpass.unchecked_passwords.failed,
         )
     # None -> interrupted (Ctrl-C) or a handled error inside main().
     return PasswordRecoveryResult(
-        STATUS_INTERRUPTED, False, message=not_found_msg or None
+        STATUS_INTERRUPTED, False,
+        message=not_found_msg or "\n".join(btcrpass.result_notices) or None,
+        unchecked=btcrpass.unchecked_passwords.failed,
     )
 
 
@@ -151,12 +161,14 @@ def recover_seed(argv: Sequence[str], quiet: bool = True) -> SeedRecoveryResult:
 
     *argv* is the same argument list the ``seedrecover`` CLI accepts.
     """
-    from btcrecover import btcrseed
+    from btcrecover import btcrpass, btcrseed
 
     try:
         with _maybe_quiet(quiet):
             btcrseed.register_autodetecting_wallets()
             mnemonic_sentence, path_coin = btcrseed.main(_strip_json_flag(argv))
+    except btcrpass.WorkerInitializationError as e:
+        return SeedRecoveryResult(STATUS_ERROR, False, message=str(e))
     except SystemExit as e:
         return SeedRecoveryResult(
             STATUS_ERROR, False, message="exited with status {}".format(e.code)
@@ -171,6 +183,14 @@ def recover_seed(argv: Sequence[str], quiet: bool = True) -> SeedRecoveryResult:
         )
     if mnemonic_sentence is None:
         # An error occurred or Ctrl-C was pressed inside btcrseed.main().
-        return SeedRecoveryResult(STATUS_INTERRUPTED, False)
+        return SeedRecoveryResult(
+            STATUS_INTERRUPTED, False,
+            message="\n".join(btcrpass.result_notices) or None,
+            unchecked=btcrseed.unchecked_count + btcrpass.unchecked_passwords.failed,
+        )
     # Falsy-but-not-None -> the search completed without a match.
-    return SeedRecoveryResult(STATUS_NOT_FOUND, False)
+    return SeedRecoveryResult(
+        STATUS_NOT_FOUND, False,
+        message="\n".join(btcrseed.unchecked_notices) or None,
+        unchecked=btcrseed.unchecked_count,
+    )

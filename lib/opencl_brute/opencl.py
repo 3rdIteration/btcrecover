@@ -186,14 +186,14 @@ class opencl_interface:
             src = ""
         if library_file:
             with open(
-                os.path.join("lib", "opencl_brute", "worker", "generic", library_file),
+                os.path.join(current_dir, "worker", "generic", library_file),
                 "r",
             ) as rf:
                 src += rf.read()
 
         if footer_file:
             with open(
-                os.path.join("lib", "opencl_brute", "worker", "generic", footer_file),
+                os.path.join(current_dir, "worker", "generic", footer_file),
                 "r",
             ) as rf:
                 src += rf.read()

@@ -42,7 +42,8 @@ import sys, argparse, itertools, string, re, multiprocessing, signal, os, pickle
 
 # Import modules bundled with BTCRecover
 import btcrecover.opencl_helpers
-from .. import success_alert
+from .. import safe_output, success_alert, text_files
+from ..safe_output import safe_print
 from ..trezor_common_mistakes import TREZOR_COMMON_MISTAKES
 import lib.cardano.cardano_utils as cardano
 from lib.eth_hash.auto import keccak
@@ -241,18 +242,18 @@ _base58_bytes = frozenset(b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrst
 
 searchfailedtext = "\nAll possible passwords (as specified in your tokenlist or passwordlist) have been checked and none are correct for this wallet. You could consider trying again with a different password list or expanded tokenlist..."
 
+incompletesearchtext = "\nThe search has finished, and none of the passwords which could be checked are correct for this wallet. But not all possible passwords (as specified in your tokenlist or passwordlist) have been checked:"
+
 def load_customTokenWildcard(customTokenWildcardFile):
     customTokenWildcards = ['']
     if customTokenWildcardFile:
+        # (if this didn't work, the search would be useless, because passwords would be missing)
         try:
-            customTokenWildcards_File = open(customTokenWildcardFile, "r", encoding="utf-8", errors='ignore')
-            customTokenWildcards_Lines = customTokenWildcards_File.readlines()
-
-            for customTokenWildcard in customTokenWildcards_Lines:
-                customTokenWildcards.append(customTokenWildcard.strip())
-            customTokenWildcards_File.close()
-        except Exception as e:
-            print(e)
+            with text_files.open_text_file(customTokenWildcardFile) as customTokenWildcards_File:
+                for customTokenWildcard in customTokenWildcards_File:
+                    customTokenWildcards.append(customTokenWildcard.strip())
+        except OSError as e:
+            error_exit("can't read the custom wildcard list:", e)
     return customTokenWildcards
 
 # Assemble and output some information about the current system and python environment.
@@ -530,7 +531,7 @@ def get_opencl_devices():
             print("Warning:", e, file=sys.stderr)
             cl_devices_avail = []
         except pyopencl.LogicError as e:
-            if "platform not found" not in str(e):
+            if "platform not found" not in str(e).lower().replace("_", " "):
                 raise  # unexpected error
             cl_devices_avail = []  # PyOpenCL loaded OK but didn't find any supported hardware
     return cl_devices_avail
@@ -641,34 +642,9 @@ def load_pbkdf2_library(force_purepython = False, warnings = True):
 ################################### Argument Parsing ###################################
 
 
-# Replace the builtin print with one which won't die when attempts are made to print
-# unicode strings which contain characters unsupported by the destination console
-#
-builtin_print = print
-#
-def safe_print(*args, **kwargs):
-    if kwargs.get("file") in (None, sys.stdout, sys.stderr):
-        builtin_print(*_do_safe_print(*args, **kwargs), **kwargs)
-    else:
-        builtin_print(*args, **kwargs)
-#
-def _do_safe_print(*args, **kwargs):
-    try:
-        encoding = kwargs.get("file", sys.stdout).encoding or "ascii"
-    except AttributeError:
-        encoding = "ascii"
-    converted_args = []
-    for arg in args:
-        #if isinstance(arg, str):
-        #    arg = arg.encode(encoding, errors="replace")
-        converted_args.append(arg)
-    return converted_args
-#
-#print = safe_print
-
 # Calls sys.exit with an error message, taking unnamed arguments as print() does
 def error_exit(*messages):
-    sys.exit(" ".join(map(str, _do_safe_print("Error:", *messages))))
+    sys.exit(" ".join(map(str, ("Error:",) + messages)))
 
 # Ensures all chars in the string fall inside the acceptable range for the current mode
 def check_chars_range(s, error_msg, no_replacement_chars=False):
@@ -765,8 +741,14 @@ def syntax_check_range(m):
     return tstr("")
 
 
-# Loads the savestate from the more recent save slot in an autosave_file (into a global)
+# An autosave file has two slots, which are overwritten alternately, so that there's always a complete one.
+# They have this size, or a multiple of it if that isn't enough (e.g. because of a very long command); then
+# savestate["slot_size"] contains the actual size.
 SAVESLOT_SIZE = 4096
+
+
+def get_saveslot_size(state):
+    return state.get("slot_size", SAVESLOT_SIZE)
 
 
 class SavestateVersionError(Exception):
@@ -789,29 +771,41 @@ class _SavestateUnpickler(pickle.Unpickler):
                 "' which is not available in this version of BTCRecover") from e
 
 
+# Loads the savestate from the more recent save slot in an autosave_file (into a global)
 def load_savestate(autosave_file):
     global savestate, autosave_nextslot
     savestate0 = savestate1 = first_error = version_error = None
-    # Try to load both save slots, ignoring pickle errors at first
-    autosave_file.seek(0)
-    try:
-        savestate0 = _SavestateUnpickler(autosave_file).load()
-    except SavestateVersionError as e:
-        version_error = version_error or e
-        first_error = e
-    except Exception as e:
-        first_error = e
-    else:  assert autosave_file.tell() <= SAVESLOT_SIZE, "load_savestate: slot 0 data <= "+str(SAVESLOT_SIZE)+" bytes long"
-    autosave_file.seek(0, os.SEEK_END)
-    autosave_len = autosave_file.tell()
-    if autosave_len > SAVESLOT_SIZE:  # if the second save slot is present
-        autosave_file.seek(SAVESLOT_SIZE)
+
+    # Returns the state in the slot at this position of the file, or None if there isn't a complete one
+    def load_slot(position):
+        nonlocal first_error, version_error
+        autosave_file.seek(position)
         try:
-            savestate1 = _SavestateUnpickler(autosave_file).load()
+            state = _SavestateUnpickler(autosave_file).load()
         except SavestateVersionError as e:
             version_error = version_error or e
-        except Exception: pass
-        else:  assert autosave_file.tell() <= 2*SAVESLOT_SIZE, "load_savestate: slot 1 data <= "+str(SAVESLOT_SIZE)+" bytes long"
+            if position == 0: first_error = e
+            return None
+        except Exception as e:
+            if position == 0: first_error = e
+            return None
+        if not isinstance(state, dict) or position not in (0, get_saveslot_size(state)):
+            return None  # this isn't the start of a slot
+        assert autosave_file.tell() <= position + get_saveslot_size(state), \
+            "load_savestate: data <= " + str(get_saveslot_size(state)) + " bytes long"
+        return state
+
+    savestate0 = load_slot(0)
+    autosave_file.seek(0, os.SEEK_END)
+    autosave_len = autosave_file.tell()
+    if autosave_len > SAVESLOT_SIZE:  # if the second save slot could be present
+        # Its position depends on the size of the slots. If this had to be increased, the slots of the
+        # old size can still be there too, but the one with the larger size is more recent.
+        for position in range(SAVESLOT_SIZE, autosave_len, SAVESLOT_SIZE):
+            savestate1 = load_slot(position) or savestate1
+        if savestate0 and savestate1 and get_saveslot_size(savestate1) > get_saveslot_size(savestate0):
+            savestate, autosave_nextslot = savestate1, 0
+            return
     else:
         # Convert an old format file to a new one by making it at least SAVESLOT_SIZE bytes long
         autosave_file.write((SAVESLOT_SIZE - autosave_len) * b"\0")
@@ -820,7 +814,7 @@ def load_savestate(autosave_file):
     if savestate0 and savestate1:
         use_slot = 0 if savestate0["skip"] >= savestate1["skip"] else 1
     elif savestate0:
-        if autosave_len > SAVESLOT_SIZE:
+        if autosave_len > get_saveslot_size(savestate0):
             print("Warning: Data in second autosave slot was corrupted, using first slot", file=sys.stderr)
         use_slot = 0
     elif savestate1:
@@ -927,10 +921,11 @@ class MakePeekable(object):
 # * After deciding which one file to potentially use, check it against the require_data
 #   or new_or_empty "no-exception" constraints and just return None if either fails.
 #   (These are "soft" fails which don't raise exceptions.)
-# * Tries to open (if not already opened) and return the file, letting any exception
-#   raised by open (a "hard" fail) to pass up.
+# * Tries to open (if not already opened) and return the file, or exits with an error
+#   message if that's not possible (a "hard" fail).
 # * For Unicode builds (when tstr == unicode), returns an io.TextIOBase which produces
 #   unicode strings if and only if mode is text (is not binary / does not contain "b").
+#   Files can also be encoded in UTF-16 if that can be detected.
 # * The results of opening stdin more than once are undefined.
 def open_or_use(filename, mode = "r",
         funccall_file    = None,   # already-opened file used if filename == "__funccall"
@@ -939,7 +934,7 @@ def open_or_use(filename, mode = "r",
         require_data     = None,   # open if file is non-empty, else return None
         new_or_empty     = None,   # open if file is new or empty, else return None
         make_peekable    = None,   # the returned file object is given a peek method
-        decoding_errors  = None):  # the Unicode codec error mode (default: strict)
+        decoding_errors  = None):  # the Unicode codec error mode (default: exit with an error message)
     assert not(permit_stdin and require_data), "open_or_use: stdin cannot require_data"
     assert not(permit_stdin and new_or_empty), "open_or_use: stdin is never new_or_empty"
     assert not(require_data and new_or_empty), "open_or_use: can either require_data or be new_or_empty"
@@ -962,10 +957,14 @@ def open_or_use(filename, mode = "r",
                 assert isinstance(funccall_file, io.TextIOBase), "already opened file isa io.TextIOBase producing unicode"
         return MakePeekable(funccall_file) if make_peekable else funccall_file;
     #
+    def open_stdin():
+        encoding = sys.stdin.encoding or "utf_8_sig"
+        return io.open(sys.stdin.fileno(), mode, encoding=encoding, errors=
+                       decoding_errors or text_files.exit_on_decoding_error("the standard input", encoding))
+    #
     if permit_stdin and filename == "-":
         if tstr == str and "b" not in mode:
-            sys.stdin = io.open(sys.stdin.fileno(), mode,
-                                encoding= sys.stdin.encoding or "utf_8_sig", errors= decoding_errors)
+            sys.stdin = open_stdin()
         if make_peekable:
             sys.stdin = MakePeekable(sys.stdin)
         return sys.stdin
@@ -974,8 +973,7 @@ def open_or_use(filename, mode = "r",
     if not filename and default_filename:
         if permit_stdin and default_filename == "-":
             if tstr == str and "b" not in mode:
-                sys.stdin = io.open(sys.stdin.fileno(), mode,
-                                    encoding= sys.stdin.encoding or "utf_8_sig", errors= decoding_errors)
+                sys.stdin = open_stdin()
             if make_peekable:
                 sys.stdin = MakePeekable(sys.stdin)
             return sys.stdin
@@ -997,17 +995,16 @@ def open_or_use(filename, mode = "r",
     if new_or_empty and os.path.exists(filename) and (os.path.getsize(filename) > 0 or not os.path.isfile(filename)):
         return None
     #
-    if tstr == str and "b" not in mode:
-        if filename[-3:] == ".gz":
-            mode = mode + "t"
-            file = gzip.open(filename, mode, encoding="utf_8_sig", errors=decoding_errors)
-        else:
-            file = io.open(filename, mode, encoding="utf_8_sig", errors=decoding_errors)
-    else:
-        if filename[-3:] == ".gz":
+    try:
+        if tstr == str and "b" not in mode:
+            assert mode == "r", "open_or_use: text files are only opened for reading"
+            file = text_files.open_text_file(filename, decoding_errors)
+        elif filename[-3:] == ".gz":
             file = gzip.open(filename, mode)
         else:
             file = open(filename, mode)
+    except OSError as e:
+        error_exit("can't open the file:", e)
     #
     if "b" not in mode:
         if file.read(5) == br"{\rtf":
@@ -1042,8 +1039,11 @@ except Exception: logical_cpu_cores = 1
 # are re-imported here so the long-standing btcrpass.* surface is unchanged.
 from . import cli
 from .cli import init_parser_common, parser_common, prog, register_simple_typo
-from . import password_count
-from .. import system_memory
+from . import batch_check, password_count, wallet_dump
+from .batch_check import save_valid_seed, skip_invalid
+from .unchecked import UncheckedPasswords
+from .valid_seeds import ValidSeedsWriter
+from .. import system_memory, worker_pool
 
 # A basic function which takes a list of arguments and strips the ones that will change the passwords that will be checked in some way
 # This is called twice when trynig to restore an autosave file. (Once with the arguments from autosave file and once with current arguments passed)
@@ -1480,6 +1480,7 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
     if args.version: sys.exit(0)
 
     if args.opencl_info:
+        check_opencl()
         info = opencl_information()
         info.printfullinfo()
         exit(0)
@@ -1581,7 +1582,8 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
     # on the command line in which case the saved arguments completely replace everything else,
     # or specify --autosave along with the exact same arguments as are in the autosave file.
     #
-    global savestate, restored, autosave_file
+    global savestate, restored, autosave_file, autosave_error, autosaved_skip
+    autosave_error = autosaved_skip = None
     savestate = None
     restored  = False
     # If args.restore was specified, load and completely replace current arguments
@@ -1819,7 +1821,10 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
             if isinstance(count_or_error_msg, str):
                 error_exit(arg_name, arg_val, ":", count_or_error_msg)
             if count_or_error_msg:
-                load_backreference_maps_from_token(arg_val)
+                try:
+                    load_backreference_maps_from_token(arg_val)
+                except OSError as e:
+                    error_exit(arg_name, arg_val, ": can't open the map file:", e)
     if args.typos_insert:
         typos_insert_expanded  = tuple(expand_wildcards_generator(args.typos_insert))
     if args.typos_replace:
@@ -2106,33 +2111,27 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
     #############################################
 
     if args.dump_wallet:
-        try:
-            if loaded_wallet._dump_wallet_file:
-                pass
-        except AttributeError:
+        if not hasattr(loaded_wallet, "_dump_wallet_file"):
             exit("This wallet type does not currently support dumping the decrypted wallet file... (But it might support decrypting private keys (--dump-privkeys), so give that a try)")
-
-        loaded_wallet._dump_wallet_file = args.dump_wallet
+        loaded_wallet._dump_wallet_file = check_dump_file("--dump-wallet", args.dump_wallet)
 
     if args.dump_privkeys:
-        try:
-            if loaded_wallet._dump_privkeys_file:
-                pass
-        except AttributeError:
+        if not hasattr(loaded_wallet, "_dump_privkeys_file"):
             exit("This wallet type does not currently support dumping the decrypted private keys...")
+        loaded_wallet._dump_privkeys_file = check_dump_file("--dump-privkeys", args.dump_privkeys)
 
-        loaded_wallet._dump_privkeys_file = args.dump_privkeys
-
-    if (args.dump_privkeys or args.dump_wallet) and \
-            (args.correct_wallet_password or args.correct_wallet_secondpassword) and \
-            (not (args.passwordlist or args.tokenlist or args.performance)):
+    wallet_dump.take_errors()  # (forget those of a previous search)
+    if is_only_dumping():
         print("\nDumping Wallet File or Keys...")
         if args.correct_wallet_secondpassword:
             result, count = loaded_wallet.return_verified_password_or_false([args.correct_wallet_secondpassword])
         elif args.correct_wallet_password:
             result, count = loaded_wallet.return_verified_password_or_false([args.correct_wallet_password])
 
-        if result:
+        dump_errors = wallet_dump.take_errors()
+        if dump_errors:
+            error_exit("\n".join(dump_errors))
+        elif result:
             print("\nWallet successfully dumped...")
         else:
             print("\nUnable to decrypt wallet, likely due to incorrect password..")
@@ -2142,12 +2141,9 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
 
     if args.disable_save_possible_passwords:
         loaded_wallet._savepossiblematches = False
-    else:
-        try:
-            loaded_wallet._possible_passwords_file = args.possible_passwords_file
-            loaded_wallet.init_logfile()
-        except AttributeError: # Not all wallet types will automatically prodce a logfile
-            pass
+    elif hasattr(loaded_wallet, "init_logfile"):  # Not all wallet types will automatically produce a logfile
+        loaded_wallet._possible_passwords_file = args.possible_passwords_file
+        loaded_wallet.init_logfile()
 
     ##############################
     # OpenCL related arguments
@@ -2219,6 +2215,7 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
 
     # Parse and syntax check all of the GPU related options
     if args.enable_opencl:
+        check_opencl(args.opencl_platform)
         try:
             if(len(loaded_wallet.btcrseed_wallet._path_indexes) > 1):
                 print("=======================================================================")
@@ -2716,6 +2713,29 @@ def parse_arguments(effective_argv, wallet = None, base_iterator = None,
         tokenlist_file.close()
 
 
+# Is this just a --dump-wallet or --dump-privkeys with a known password, instead of a search?
+def is_only_dumping():
+    return bool((args.dump_privkeys or args.dump_wallet) and
+                (args.correct_wallet_password or args.correct_wallet_secondpassword) and
+                not (args.passwordlist or args.tokenlist or args.performance))
+
+
+# Checks at the start if the file of a --dump-* option can be written once the password has been found. Returns
+# its name, or None if there's nothing to dump.
+def check_dump_file(option, filename):
+    if args.data_extract or args.data_extract_string:
+        message = "there's nothing to dump, because a data extract doesn't contain the keys of the wallet"
+        if is_only_dumping():
+            error_exit(option + ":", message)
+        print("Warning: ignoring", option + ":", message + ". Once you know the password, you can use it with the"
+              " wallet file, " + option + " and --correct-wallet-password.", file=sys.stderr)
+        return None
+    error = wallet_dump.why_not_writable(filename)
+    if error:
+        error_exit("can't write to the", option, "file:", error)
+    return filename
+
+
 # Builds and returns a dict (e.g. typos_map) mapping replaceable characters to their replacements.
 #   map_file       -- an open file object (which this function will close)
 #   running_hash   -- (opt.) adds the map's data to the hash object
@@ -2975,7 +2995,10 @@ def parse_tokenlist(tokenlist_file, first_line_num = 1):
                 error_exit("on line", str(line_num)+":", count_or_error_msg)
             elif count_or_error_msg:
                 has_any_wildcards = True  # (a global)
-                load_backreference_maps_from_token(token)
+                try:
+                    load_backreference_maps_from_token(token)
+                except OSError as e:
+                    error_exit("on line", str(line_num)+":", "can't open the map file:", e)
 
             # Check for tokens which look suspiciously like command line options
             # (using a private ArgumentParser member func is asking for trouble...)
@@ -3038,7 +3061,7 @@ def load_backreference_maps_from_token(token):
             if savestate and not backreference_maps_sha1:
                 backreference_maps_sha1 = hashlib.sha1()
             backreference_maps[map_filename] = \
-                parse_mapfile(open(map_filename, "r"), backreference_maps_sha1, "backreference map", same_permitted=True)
+                parse_mapfile(text_files.open_text_file(map_filename), backreference_maps_sha1, "backreference map", same_permitted=True)
 
 
 ################################### Password Generation ###################################
@@ -3178,7 +3201,8 @@ class DuplicateChecker(object):
 # instead of producing lists, for each iteration single integers <= chunksize are produced
 # (only the last integer might be < than chunksize), useful for counting or skipping passwords.
 def init_password_generator():
-    global password_dups, token_combination_dups, dupcheck_limits, passwordlist_warnings
+    global password_dups, token_combination_dups, dupcheck_limits, passwordlist_warnings, passwordlist_ignored_lines
+    passwordlist_ignored_lines = 0
     password_dups = token_combination_dups = None
     # The number of items after which each DuplicateChecker has to stop (or has stopped) adding more of them
     dupcheck_limits = dict(savestate.get("dupcheck_limits", ())) if savestate else dict()
@@ -3812,14 +3836,18 @@ def passwordlist_warn(line_num, *args):
 # used by password_generator() as base passwords that can undergo further modifications.
 def passwordlist_base_password_generator():
     global initial_passwordlist, passwordlist_warnings
-    global passwordlist_file, passwordlist_first_line_num
+    global passwordlist_file, passwordlist_first_line_num, passwordlist_ignored_lines
     global loaded_wallet
 
+    ignored_lines = 0
     line_num = passwordlist_first_line_num
     for password_base in initial_passwordlist:  # note that these have already been syntax-checked
         if password_base is not None:           # happens if there was a wildcard syntax error
             yield password_base
+        else:
+            ignored_lines += 1
         line_num += 1                           # count both valid lines and ones with syntax errors
+    lines = len(initial_passwordlist)
 
     if not passwordlist_allcached:
 
@@ -3834,6 +3862,11 @@ def passwordlist_base_password_generator():
             passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
         assert not passwordlist_file.closed
 
+        def ignore_line(message):
+            nonlocal ignored_lines
+            ignored_lines += 1
+            passwordlist_warn(line_num, message)
+
         for i in range(9999):
             if multiFile:
                 file_suffix = "_" + '{:04d}'.format(i) + ".txt"
@@ -3842,28 +3875,28 @@ def passwordlist_base_password_generator():
                 firstRun = False
                 print("Notice: Loading File: ", filename)
             else:
-                try:
-                    passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
-                    print("Notice: Loading File: ", filename)
-                except FileNotFoundError:
+                if not os.path.exists(filename):
                     continue
+                passwordlist_file = open_or_use(filename, "r", decoding_errors="replace")
+                print("Notice: Loading File: ", filename)
 
             for line_num, password_base in enumerate(passwordlist_file, line_num):  # not yet syntax-checked
+                lines += 1
                 password_base = password_base.strip("\r\n")
                 try:
                     check_chars_range(password_base, "line", no_replacement_chars=True)
                 except SystemExit as e:
-                    passwordlist_warn(line_num, e.code)
+                    ignore_line(e.code)
                     continue
                 if args.has_wildcards and "%" in password_base:
                     count_or_error_msg = count_valid_wildcards(password_base, permit_contracting_wildcards=True)
                     if isinstance(count_or_error_msg, str):
-                        passwordlist_warn(line_num, count_or_error_msg)
+                        ignore_line(count_or_error_msg)
                         continue
                     try:
                         load_backreference_maps_from_token(password_base)
                     except IOError as e:
-                        passwordlist_warn(line_num, e)
+                        ignore_line(e)
                         continue
 
                 if args.seedgenerator:
@@ -3883,6 +3916,10 @@ def passwordlist_base_password_generator():
             print("\n"+"Warning:", passwordlist_warnings-MAX_PASSWORDLIST_WARNINGS,
                   "additional warnings were suppressed", file=sys.stderr)
         passwordlist_warnings = None  # ignore warnings during future runs of the same passwordlist
+    passwordlist_ignored_lines = ignored_lines
+    if ignored_lines and ignored_lines == lines:
+        error_exit("nothing can be tried, because every line of the passwordlist has been ignored (see the warnings)."
+                   " It should be a text file with the encoding UTF-8.")
 
     try:
         # Prepare for a potential future run of the same passwordlist
@@ -4006,6 +4043,11 @@ def expand_wildcards_generator(password_with_wildcards, prior_prefix = None):
     password_postfix_with_wildcards = password_with_wildcards[match.end():]  # might be other wildcards in here
 
     m_bref = match.group("bref")
+    if m_bref and not full_password_prefix:
+        # A backreference at the start of a password doesn't add anything, because there's nothing to copy
+        yield from expand_wildcards_generator(password_postfix_with_wildcards, full_password_prefix)
+        return
+
     if m_bref:  # a backreference wildcard, e.g. "%b" or "%;2b" or "%;map.txt;2b"
         m_bfile, m_bpos = match.group("bfile", "bpos")
         m_bpos = int(m_bpos) if m_bpos else 1
@@ -4417,11 +4459,39 @@ def password_repeats_generator(password_base, min_typos = 0):
 
 
 class WorkerInitializationError(RuntimeError):
-    """An initialization failure delivered through the pool's result channel."""
+    """An initialization failure delivered through the pool's result channel, or one of the main process."""
+
+
+def exit_with_initialization_error(error):
+    """Explain a WorkerInitializationError to the user"""
+    advice = btcrecover.opencl_helpers.START_ERROR_ADVICE if args.enable_opencl else ""
+    error_exit("the search can't be started.", str(error) + advice)
+
+
+def check_opencl(platform=None):
+    """Exit with an explanation if there are no OpenCL devices
+
+    platform -- the value of --opencl-platform, if it's used
+    """
+    problem = btcrecover.opencl_helpers.find_problem(platform[0] if platform else None)
+    if problem:
+        error_exit(problem)
+
+
+@contextlib.contextmanager
+def starting_opencl():
+    """If OpenCL can't be started by the main process, this is the same error as if it happens in a worker"""
+    try:
+        yield
+    except Exception as e:
+        raise WorkerInitializationError("Failed to initialize OpenCL contexts: " + batch_check.describe(e)) from e
 
 
 def return_verified_password_or_false(passwords):
-    """Verify a batch, or forward worker initialization errors to the parent."""
+    """Verify a batch, or forward worker initialization errors to the parent.
+
+    An error ends this, see check_batch() for what the search itself uses.
+    """
     if _worker_initialization_error is not None:
         raise WorkerInitializationError(_worker_initialization_error)
     try:
@@ -4431,15 +4501,58 @@ def return_verified_password_or_false(passwords):
         # Convert to a plain RuntimeError so it can cross process boundaries.
         raise RuntimeError(f"Worker error: {type(e).__name__}: {e}") from None
 
+
+# What the user should know in addition to the result of the last search
+result_notices = []
+
+# The passwords which the last search couldn't check
+unchecked_passwords = UncheckedPasswords()
+
+
+def check_batch(passwords):
+    """Check a batch and return a batch_check.BatchResult, or forward worker initialization errors to the parent.
+
+    It's executed by the worker processes, or by the main process if there aren't any.
+    """
+    if _worker_initialization_error is not None:
+        raise WorkerInitializationError(_worker_initialization_error)
+    try:
+        return batch_check.check(loaded_wallet, passwords)
+    except batch_check.CheckingError as e:
+        # The original exception might not be picklable, e.g. those of pyopencl
+        # contain _ErrorRecord objects, so it can't cross process boundaries.
+        raise batch_check.CheckingError(str(e)) from None
+
+def check_batch_by_steps(passwords, positions_to_skip, report_position):
+    """The worker processes execute this instead of check_batch() if the batch has already crashed some of them"""
+    return batch_check.check_by_steps(loaded_wallet, passwords, positions_to_skip, report_position)
+
+def start_worker(wallet, char_mode, is_replacement):
+    """Initialize a worker process, or raise a WorkerInitializationError
+
+    is_replacement -- whether this happens during the search, because a worker has crashed
+    """
+    init_worker(wallet, char_mode)
+    if _worker_initialization_error is not None:
+        if not is_replacement:
+            raise WorkerInitializationError(_worker_initialization_error)
+        use_cpu_instead_of_gpu()
+
+def use_cpu_instead_of_gpu():
+    global _worker_initialization_error
+    batch_check.use_cpu_instead(loaded_wallet, _worker_initialization_error)
+    _worker_initialization_error = None
+
 # Init function for the password verifying worker processes:
 #   (re-)loads the wallet & mode (should only be necessary on Windows),
 #   tries to set the process priority to minimum, and
 #   begins ignoring SIGINTs for a more graceful exit on Ctrl-C
 loaded_wallet = None  # initialized once at global scope for Windows
 _worker_initialization_error = None
-def init_worker(wallet, char_mode, worker_out_queue = None):
+def init_worker(wallet, char_mode):
     global loaded_wallet, _worker_initialization_error
     _worker_initialization_error = None
+    safe_output.ignore_output_errors()  # these mustn't affect the result of a batch
     if not loaded_wallet:
         loaded_wallet = wallet
         if char_mode == str:
@@ -4451,16 +4564,13 @@ def init_worker(wallet, char_mode, worker_out_queue = None):
         except:
             pass #don't really care if it doesn't load in terms of performance, this is only called at worker thread creation
 
-    if worker_out_queue:
-        loaded_wallet.worker_out_queue = worker_out_queue
-
     try:
         # If GPU usage is enabled, create the openCL contexts for the workers
         if getattr(loaded_wallet, "opencl_algo", -1) == 0:
             # Split up GPU's over available worker threads
-            # Pool workers are named e.g. "SpawnPoolWorker-3", or
-            # "SpawnPoolWorker-16:3" when the pool is created inside another
-            # worker process; the last number is this worker's pool index.
+            # Workers are named e.g. "SpawnProcess-3", or "SpawnProcess-16:3" when
+            # the pool is created inside another worker process; the last numbers
+            # are consecutive.
             worker_name = multiprocessing.current_process().name
             worker_number = int(worker_name.rsplit("-", 1)[-1].split(":")[-1]) - 1
             try:
@@ -4469,6 +4579,7 @@ def init_worker(wallet, char_mode, worker_out_queue = None):
                 devices = pyopencl.get_platforms()[loaded_wallet.opencl_platform].get_devices()
                 openclDevice = worker_number % len(devices)
             #print("Creating Context for Device :", openclDevice)
+            loaded_wallet._opencl_device_number = openclDevice  # (in case that it has to be restarted)
             btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet, openclDevice = openclDevice)
 
     except Exception as errormessage:
@@ -4530,71 +4641,110 @@ def get_skip_notice():
     return ("\nNotice: duplicate checking was turned off during this search because of low memory. If you continue it"
             "\nwith --skip, you must also add " + options + ", otherwise some passwords could be missed.")
 
-# Saves progress by overwriting the older (of two) slots in the autosave file
-# (autosave_nextslot is initialized in load_savestate() or parse_arguments() )
+# Saves progress to the autosave file. This never raises an error, because not being able to save isn't
+# a reason to end a search, or to lose its result: it's tried again after the next interval.
+# Returns whether it was successful.
 def do_autosave(skip, inside_interrupt_handler = False):
-    print("SaveState: ", savestate, " Type:", type(savestate))
-    global autosave_nextslot
-    assert autosave_file and not autosave_file.closed,           "do_autosave: autosave_file is open"
-    assert isinstance(savestate, dict) and "argv" in savestate, "do_autosave: savestate is initialized"
+    global autosave_error, autosaved_skip
+    safe_print("SaveState: ", savestate, " Type:", type(savestate))
     if not inside_interrupt_handler:
         sigint_handler  = signal.signal(signal.SIGINT,  signal.SIG_IGN)    # ignore Ctrl-C,
         sigterm_handler = signal.signal(signal.SIGTERM, signal.SIG_IGN)    # SIGTERM, and
         if sys.platform != "win32":  # (windows has no SIGHUP)
             sighup_handler = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # SIGHUP while saving
+    try:
+        if autosave_error:
+            reopen_autosave_file()
+        write_savestate(skip)
+    except Exception as e:
+        # (don't repeat the same message every few minutes)
+        if str(e) != autosave_error:
+            safe_print("\nWarning: can't write to the autosave file ({}). The search continues, and this will be"
+                       " tried again in a few minutes.".format(e), file=sys.stderr)
+        autosave_error = str(e) or type(e).__name__
+        return False
+    else:
+        if autosave_error:
+            safe_print("\nNotice: the autosave file can be written to again.", file=sys.stderr)
+        autosave_error = None
+        autosaved_skip = skip
+        return True
+    finally:
+        if not inside_interrupt_handler:
+            signal.signal(signal.SIGINT,  sigint_handler)
+            signal.signal(signal.SIGTERM, sigterm_handler)
+            if sys.platform != "win32":
+                signal.signal(signal.SIGHUP, sighup_handler)
+
+# The reason why the last autosave failed, if it did, and the number of passwords in the last successful one
+autosave_error = autosaved_skip = None
+
+# After an error, the file object can still contain data which it couldn't write, or its handle
+# might have become invalid (e.g. if it's on a network drive), so start again with a new one
+def reopen_autosave_file():
+    global autosave_file
+    filename = getattr(autosave_file, "name", None)
+    if isinstance(filename, str):  # (it's not a real file in some tests)
+        close_autosave_file()
+        autosave_file = open(filename, "r+b")
+
+def close_autosave_file():
+    try:
+        autosave_file.close()
+    except Exception:  # it couldn't write some data, and do_autosave() has already told the user
+        pass
+
+# Saves the final state, and tells the user how to continue if that's not possible
+def finish_autosave(skip, inside_interrupt_handler = False):
+    if not do_autosave(skip, inside_interrupt_handler):
+        safe_print("\nWarning: the final state couldn't be saved to the autosave file ({}).".format(autosave_error),
+                   "It contains {}.".format("no progress" if autosaved_skip is None else
+                                            "the progress up to password #{}".format(autosaved_skip)),
+                   "To continue after the last finished password later, use --skip", skip, file=sys.stderr)
+    close_autosave_file()
+
+# Overwrites the older (of two) slots in the autosave file
+# (autosave_nextslot is initialized in load_savestate() or parse_arguments() )
+def write_savestate(skip):
+    global autosave_nextslot
+    assert autosave_file and not autosave_file.closed,           "write_savestate: autosave_file is open"
+    assert isinstance(savestate, dict) and "argv" in savestate, "write_savestate: savestate is initialized"
+    savestate["skip"] = skip  # overwrite the one item which changes for each autosave
+    slot_size = get_saveslot_size(savestate)
+    data      = pickle.dumps(savestate)
+    if len(data) > slot_size:
+        # Use larger slots, with some space for what might be added later. Begin with the second one of these,
+        # because it's located after both of the old slots, which therefore stay valid until it's complete.
+        slot_size = (len(data) + 1024 + SAVESLOT_SIZE - 1) // SAVESLOT_SIZE * SAVESLOT_SIZE
+        slot_size = max(slot_size, 2 * get_saveslot_size(savestate))
+        data      = pickle.dumps(dict(savestate, slot_size = slot_size))
+        autosave_file.seek(0, os.SEEK_END)
+        if autosave_file.tell() > 0:
+            autosave_nextslot = 1
     # Erase the target save slot so that a partially written save will be recognized as such
     if autosave_nextslot == 0:
         start_pos = 0
         autosave_file.seek(start_pos)
-        autosave_file.write(SAVESLOT_SIZE * b"\0")
+        autosave_file.write(slot_size * b"\0")
         autosave_file.flush()
         try:   os.fsync(autosave_file.fileno())
         except Exception: pass
         autosave_file.seek(start_pos)
     else:
         assert autosave_nextslot == 1
-        start_pos = SAVESLOT_SIZE
+        start_pos = slot_size
         autosave_file.seek(start_pos)
         autosave_file.truncate()
         try:   os.fsync(autosave_file.fileno())
         except Exception: pass
-    savestate["skip"] = skip  # overwrite the one item which changes for each autosave
-    pickle.dump(savestate, autosave_file)
-    assert autosave_file.tell() <= start_pos + SAVESLOT_SIZE, "do_autosave: data <= "+str(SAVESLOT_SIZE)+" bytes long"
+    autosave_file.write(data)
+    assert autosave_file.tell() <= start_pos + slot_size, "write_savestate: data <= "+str(slot_size)+" bytes long"
     autosave_file.flush()
     try:   os.fsync(autosave_file.fileno())
     except Exception: pass
     autosave_nextslot = 1 if autosave_nextslot==0 else 0
-    if not inside_interrupt_handler:
-        signal.signal(signal.SIGINT,  sigint_handler)
-        signal.signal(signal.SIGTERM, sigterm_handler)
-        if sys.platform != "win32":
-            signal.signal(signal.SIGHUP, sighup_handler)
-
-def count_passwords_async(current_passwords_count):
-    try:
-        for passwords_count in passwords_count_generator:
-            current_passwords_count.value = passwords_count
-    except BaseException as e:
-        raise Exception(e.code)
-
-def count_and_check_eta_dynamic(est_secs_per_password):
-    assert est_secs_per_password > 0.0, "count_and_check_eta_dynamic: est_secs_per_password > 0.0"
-    assert args.skip >= 0
-    max_seconds = args.max_eta * 3600  # max_eta is in hours
-    passwords_count_iterator = password_generator(PASSWORDS_BETWEEN_UPDATES, only_yield_count=True)
-    passwords_counted = 0
-    # Iterate though the password counts in increments of size PASSWORDS_BETWEEN_UPDATES
-    for passwords_counted_last in passwords_count_iterator:
-        passwords_counted += passwords_counted_last
-        unskipped_passwords_counted = passwords_counted - args.skip
-
-        # If the ETA is past its max permitted limit, exit
-        if unskipped_passwords_counted * est_secs_per_password > max_seconds:
-            error_exit("\rat least {:,} passwords to try, ETA > --max-eta option ({} hours), exiting" \
-                .format(passwords_counted - args.skip, args.max_eta))
-
-        yield passwords_counted
+    if slot_size != SAVESLOT_SIZE:  # (otherwise the file has the same format as it always had)
+        savestate["slot_size"] = slot_size
 
 # Given an est_secs_per_password, counts the *total* number of passwords generated by password_generator()
 # (including those skipped by args.skip), and returns the result, checking the --max-eta constraint along
@@ -4751,36 +4901,21 @@ def password_generator_factory(chunksize = 1, est_secs_per_password = 0, countin
         if isinstance(e, KeyboardInterrupt): sys.exit(0)
         raise
 
-# Writes the checksummed seed phrases out to the file specified in the listvalid argument
-# This function runs in its own process and consumes the seeds which are placed in the queue by the worker threads
-def write_checked_seeds(worker_out_queue,loaded_wallet):
-    current_file_valid_seed_count = 0
-    seedfile_suffix = 0
-    while worker_out_queue.qsize() < 10: #If the workers haven't started filling the queue yet, just sleep
-        time.sleep(10)
-    try:
-        with open(loaded_wallet._savevalidseeds + "_" + '{:04d}'.format(seedfile_suffix) + ".txt", mode='a', buffering = 10240) as listfile:
-            while True:
-                listfile.write(" ".join(worker_out_queue.get(timeout = 5)).strip('()[]') + "\n")
-                current_file_valid_seed_count += 1
-                if current_file_valid_seed_count > loaded_wallet._seedfilecount:
-                    listfile.close()
-                    seedfile_suffix += 1
-                    current_file_valid_seed_count = 0
-                    listfile = open(loaded_wallet._savevalidseeds + "_" + '{:04d}'.format(seedfile_suffix) + ".txt", mode='a', buffering = 10240)
-
-    except multiprocessing.queues.Empty:
-        print("Save List Writer Finished")
-
 # Should be called after calling parse_arguments()
 # Returns a two-element tuple:
 #   the first element is the password, if found, otherwise False;
 #   the second is a human-readable result iff no password was found; or
 #   returns (None, None) for abnormal but not fatal errors (e.g. Ctrl-C)
+# Anything else that the user should know is added to result_notices.
 def main():
 
     global _worker_initialization_error
     _worker_initialization_error = None
+    result_notices.clear()
+    global unchecked_passwords
+    unchecked_passwords = UncheckedPasswords(
+        are_seeds=bool(args.btcrseed), use_file=not args.disable_save_possible_passwords,
+        saved_state=savestate.get("unchecked_passwords") if savestate else None)
 
     # Once installed, performs cleanup prior to a requested process shutdown on Windows
     # (this is defined inside main so it can access the passwords_tried local)
@@ -4791,12 +4926,11 @@ def main():
         # Python on Windows is a bit touchy with signal handlers; it's safest to just do
         # all the cleanup code here (even though it'd be cleaner to throw an exception)
         if savestate:
-            do_autosave(args.skip + passwords_tried, inside_interrupt_handler=True)  # do this first, it's most important
-            autosave_file.close()
+            finish_autosave(args.skip + passwords_tried, inside_interrupt_handler=True)  # do this first, it's most important
         skip_notice = get_skip_notice()
-        print("\nInterrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
+        safe_print("\nInterrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
         if sys.stdout.isatty() ^ sys.stderr.isatty():  # if they're different, print to both to be safe
-            print("\nInterrupted after finishing password #", args.skip + passwords_tried, skip_notice)
+            safe_print("\nInterrupted after finishing password #", args.skip + passwords_tried, skip_notice)
         os._exit(1)
 
     # Copy a global into local for a small speed boost
@@ -4807,6 +4941,7 @@ def main():
     if args.listpass:
         password_iterator, skipped_count = password_generator_factory()
         plus_skipped = " (plus " + str(skipped_count) + " skipped)" if skipped_count else ""
+        escaped_before = safe_output.escaped_characters
         try:
             for password in password_iterator:
                 passwords_count += 1
@@ -4822,6 +4957,11 @@ def main():
             if handled:                          sys.exit(1)
             if isinstance(e, KeyboardInterrupt): sys.exit(0)
             raise
+        finally:
+            if safe_output.escaped_characters > escaped_before:
+                print("Warning: some passwords contain characters which can't be written as", sys.stdout.encoding +
+                      ", so there are codes such as \\u0430 in their place. To get a list encoded in UTF-8, set the"
+                      " environment variable PYTHONUTF8 to 1.", file=sys.stderr)
         return None, str(passwords_count) + " password combinations" + plus_skipped
 
     try:
@@ -4897,7 +5037,8 @@ def main():
                 # measures OpenCL rather than the CPU dispatch fallback, and
                 # keep the real wallet pickleable for multiprocessing.
                 benchmark_wallet = pickle.loads(pickle.dumps(loaded_wallet))
-                _configure_backend_probe(benchmark_wallet, "opencl", args)
+                with starting_opencl():
+                    _configure_backend_probe(benchmark_wallet, "opencl", args)
             benchmark_wallet.pre_start_benchmark = True
 
             def _run_benchmark_batch(n):
@@ -4942,6 +5083,10 @@ def main():
                         break
                     if pre_start_limit is not None and elapsed >= pre_start_limit:
                         break
+            except Exception as e:  # (the search can handle this, and explains it if it happens for all passwords)
+                print("Warning: the pre-start benchmark has failed, so progress estimates may be less accurate ({})"
+                      .format(batch_check.describe(e)), file=sys.stderr)
+                iterations_done = 0
             finally:
                 benchmark_wallet.pre_start_benchmark = False
                 benchmark_wallet = None
@@ -4996,16 +5141,17 @@ def main():
     else:
         est_secs_per_password /= min(verifying_threads, logical_cpu_cores)
 
+    if args.dynamic_passwords_count:
+        # This has counted them in a second process during the search. Both of them were reading the same
+        # passwordlist, so each of them only got a part of it, and most passwords could be missed.
+        print("Notice: --dynamic-passwords-count is ignored, because it isn't needed any longer")
+
     # Calculate or count how many passwords there are (excluding skipped ones) so we can display and conform to ETAs
     calculated_count = None  # stays None if they were counted, and therefore passwords_count is exact
     if not args.no_eta:
 
         assert args.skip >= 0
-        if args.dynamic_passwords_count:
-            # this is global because it's used in count_passwords_async
-            global passwords_count_generator
-            passwords_count_generator = count_and_check_eta_dynamic(est_secs_per_password)
-        elif l_savestate and "total_passwords" in l_savestate and args.no_dupchecks:
+        if l_savestate and "total_passwords" in l_savestate and args.no_dupchecks:
             passwords_count = l_savestate["total_passwords"]  # we don't need to do a recount
             iterate_time = 0
         else:
@@ -5023,13 +5169,12 @@ def main():
                     "main: saved password count matches actual count"
                 l_savestate["total_passwords"] = passwords_count
 
-        if not args.dynamic_passwords_count:
-            passwords_count -= args.skip
-            if passwords_count <= 0:
-                return False, "Skipped all "+str(passwords_count + args.skip)+" passwords, exiting"
+        passwords_count -= args.skip
+        if passwords_count <= 0:
+            return False, "Skipped all "+str(passwords_count + args.skip)+" passwords, exiting"
 
         # If additional ETA calculations are required
-        if not args.dynamic_passwords_count and (l_savestate or not have_progress):
+        if l_savestate or not have_progress:
             eta_seconds = passwords_count * est_secs_per_password
             # if the main thread is sharing CPU time with a verifying thread
             if spawned_threads == 0 and not args.enable_gpu or spawned_threads >= logical_cpu_cores:
@@ -5046,8 +5191,7 @@ def main():
 
     # If there aren't many passwords, give each of the N workers 1/Nth of the passwords
     # (rounding up) and also don't bother spawning more threads than there are passwords
-    # note that if the passwords are counted dynamically, we can't tell that there aren't many passwords
-    if not args.dynamic_passwords_count and not args.no_eta and spawned_threads * chunksize > passwords_count:
+    if not args.no_eta and spawned_threads * chunksize > passwords_count:
         if spawned_threads > passwords_count:
             spawned_threads = passwords_count
         chunksize = (passwords_count-1) // spawned_threads + 1
@@ -5085,12 +5229,6 @@ def main():
             ])
             progress.update_interval = sys.maxsize  # work around performance bug in ProgressBar
         else:
-            if args.dynamic_passwords_count:
-                try:
-                    passwords_count = passwords_count_generator.__next__()
-
-                except StopIteration:
-                    passwords_count = 0
             progress = progressbar.ProgressBar(maxval=passwords_count, poll=0.1, widgets=[
                 progressbar.SimpleProgress(), " ",
                 progressbar.Bar(left="[", fill="-", right="]"),
@@ -5099,11 +5237,7 @@ def main():
             ])
     else:
         progress = None
-        if args.dynamic_passwords_count:
-            # TODO: print timeout estimate if not args.no_eta even
-            #       if --dynamic-passwords-count is used
-            print("Passwords will be counted dynamically")
-        elif args.no_eta:
+        if args.no_eta:
             print("Searching for password ...")
         else:
             # If progressbar is unavailable, print out a time estimate instead
@@ -5125,38 +5259,31 @@ def main():
     # (the initial counting process can be memory intensive)
     gc.collect()
 
-    # Try to create a multiprocessing Queue for inter-process communication.
-    # On platforms where _multiprocessing is unavailable (e.g. Termux), fall back to None
-    # and operate in single-threaded mode only.
-    try:
-        worker_out_queue = multiprocessing.Queue()
-    except ImportError:
-        worker_out_queue = None
-
     # Create an iterator which actually checks the (remaining) passwords produced by the password_iterator
-    # by executing the return_verified_password_or_false worker function in possibly multiple threads
-    if spawned_threads == 0 or worker_out_queue is None:
-        pool = None
-        if loaded_wallet.opencl_algo == 0:
-            btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet)
-        password_found_iterator = map(return_verified_password_or_false, password_iterator)
-        set_process_priority_idle()  # this, the only thread, should be nice
-    else:
-        pool = multiprocessing.Pool(spawned_threads, init_worker, (loaded_wallet, tstr, worker_out_queue))
-        if args.dynamic_passwords_count:
-            current_passwords_count = multiprocessing.Manager().Value('current_passwords_count', progress.maxval if progress else 0)
-            passwords_counting_result = pool.apply_async(count_passwords_async, args = (current_passwords_count,))
-        password_found_iterator = pool.imap(return_verified_password_or_false, password_iterator)
+    # by executing the check_batch worker function in possibly multiple threads (which are actually processes)
+    pool = None
+    if spawned_threads > 0:
+        try:
+            pool = worker_pool.WorkerPool(
+                spawned_threads, check_batch, check_batch_by_steps, start_worker, (loaded_wallet, tstr),
+                is_match=lambda result: result.found is not False)
+        except (ImportError, OSError, RuntimeError) as e:
+            # On some platforms (e.g. Termux) this isn't available
+            print("Warning: can't use several processes, so the search uses just one ({})".format(e), file=sys.stderr)
+    if pool:
+        password_found_iterator = pool.imap(password_iterator)
         if main_thread_is_worker: set_process_priority_idle()  # if this thread is cpu-intensive, be nice
+    else:
+        if loaded_wallet.opencl_algo == 0:
+            with starting_opencl():
+                btcrecover.opencl_helpers.init_opencl_contexts(loaded_wallet)
+        password_found_iterator = (worker_pool.Result(result, [], True) for result in map(check_batch, password_iterator))
+        set_process_priority_idle()  # this, the only thread, should be nice
 
-    # If we are writing out the checksummed seed files, spawn a process that will handle taking the seeds produced by the workers and writing them out to a file
-    write_checked_seeds_worker = None
-    try:
-        if loaded_wallet._savevalidseeds and worker_out_queue is not None:
-            write_checked_seeds_worker = multiprocessing.Process(target = write_checked_seeds, args = (worker_out_queue,loaded_wallet))
-            write_checked_seeds_worker.start()
-    except AttributeError: # Not all loaded wallets will have this attribute
-        pass
+    # If the seeds with a valid checksum are only saved, but not checked (only some wallet types have this attribute)
+    seeds_writer = None
+    if getattr(loaded_wallet, "_savevalidseeds", False):
+        seeds_writer = ValidSeedsWriter(loaded_wallet._savevalidseeds, loaded_wallet._seedfilecount)
 
     # Try to catch all types of intentional program shutdowns so we can
     # display password progress information and do a final autosave
@@ -5176,12 +5303,15 @@ def main():
             SetConsoleCtrlHandler(windows_handler_routine, True)
     except Exception: pass
 
-    # Make est_passwords_per_5min evenly divisible by chunksize
-    # (so that passwords_tried % est_passwords_per_5min will eventually == 0)
-    if l_savestate:
-        assert isinstance(est_passwords_per_5min, numbers.Integral)
-        assert isinstance(chunksize,              numbers.Integral)
-        est_passwords_per_5min = (est_passwords_per_5min // chunksize or 1) * chunksize
+    # An error while displaying the progress (e.g. because the terminal is gone) isn't a reason to end the search
+    def display_progress(update):
+        nonlocal progress
+        try:
+            update()
+        except Exception as e:
+            safe_print("\nWarning: can't display the progress any longer ({}), but the search continues.".format(e),
+                       file=sys.stderr)
+            progress = None
 
     def update_progress():
         if calculated_count and not calculated_count.is_exact:
@@ -5192,49 +5322,79 @@ def main():
             progress.maxval = max(maxval - args.skip, passwords_tried)
         progress.update(passwords_tried)
 
+    # Keeps track of those passwords which couldn't be checked
+    def add_unchecked_passwords(first_number, items):
+        for item in items:
+            password = item.password
+            if not isinstance(password, str):  # it's the words of a seed, or their numbers
+                password = " ".join(word if isinstance(word, str) else loaded_wallet.id_to_word(word)
+                                    for word in password)
+            unchecked_passwords.add(first_number + item.position, password, item.reason, item.is_invalid)
+        if items and l_savestate:
+            l_savestate["unchecked_passwords"] = unchecked_passwords.state
+
     # Iterate through password_found_iterator looking for a successful guess
     password_found  = False
     passwords_tried = 0
+    # The last batches if none of their passwords could be checked, as tuples of (count, unchecked). These don't
+    # count as tried yet: if this goes on, the search ends, and they have to be tried again when it's continued.
+    failed_batches  = []
+    failed_count    = 0
+    next_autosave   = est_passwords_per_5min if l_savestate else None
     performance_start_time = None
     performance_duration = getattr(args, 'performance_duration', None)
     if args.performance and performance_duration:
         performance_start_time = time.monotonic()
-    if progress: progress.start()
+    if progress: display_progress(progress.start)
     try:
-        for password_found, passwords_tried_last in password_found_iterator:
-            if password_found:
-                if pool:
-                    # Close the pool, but don't wait for (join) processes to exit gracefully on
-                    # the off chance one is in an inconsistent state (otherwise the found password
-                    # may never be printed). We also don't want pool to be garbage-collected when
-                    # main() returns (it can cause confusing warnings), so keep a reference to it.
-                    pool.close()
-                    global _pool
-                    _pool = pool
+        for result, lost_items, is_in_order in password_found_iterator:
+            password_found, passwords_tried_last, unchecked, dump_errors, valid_seeds = result
+            if not is_in_order:  # the password has been found, but some batches before it couldn't be completed
+                result_notices.extend(dump_errors)
+                break
+            if lost_items:  # passwords which crash the process
+                unchecked = sorted((*unchecked, *itertools.starmap(batch_check.Unchecked, lost_items)))
+            if valid_seeds and seeds_writer:
+                try:
+                    seeds_writer.write(valid_seeds)
+                except OSError as e:
+                    raise batch_check.CheckingError("Saving the seeds has failed: {}".format(e)) from e
+            if password_found is False and passwords_tried_last and \
+                    sum(not item.is_invalid for item in unchecked) == passwords_tried_last:
+                failed_batches.append((passwords_tried_last, unchecked))
+                failed_count += passwords_tried_last
+                if failed_count >= (batch_check.MAX_FAILURES if passwords_tried else
+                                    batch_check.MAX_FAILURES_AT_START):
+                    raise batch_check.CheckingError(
+                        "The last {:,} passwords all couldn't be checked. The last error was {}"
+                        .format(failed_count, unchecked[-1].reason))
+                continue
+            for count, items in failed_batches:
+                add_unchecked_passwords(args.skip + passwords_tried + 1, items)
+                passwords_tried += count
+            failed_batches.clear()
+            failed_count = 0
+            if password_found is not False:  # (it can be an empty string)
+                result_notices.extend(dump_errors)
                 passwords_tried += passwords_tried_last - 1  # just before the found password
                 if progress:
                     progress.next_update = 0  # force a screen update
-                    update_progress()
-                    print()  # move down to the line below the progress bar
+                    display_progress(update_progress)
+                    safe_print()  # move down to the line below the progress bar
                 break
+            add_unchecked_passwords(args.skip + passwords_tried + 1, unchecked)
             passwords_tried += passwords_tried_last
             if progress:
-                if args.dynamic_passwords_count:
-                    progress.maxval = current_passwords_count.value
-                    if passwords_counting_result.ready() and not passwords_counting_result.successful():
-                        passwords_counting_result.get()
-                update_progress()
-            if l_savestate and passwords_tried % est_passwords_per_5min == 0:
+                display_progress(update_progress)
+            if l_savestate and passwords_tried >= next_autosave:
                 do_autosave(args.skip + passwords_tried)
+                next_autosave = passwords_tried + est_passwords_per_5min
             # Check if --performance-duration has elapsed
             if performance_start_time is not None:
                 if time.monotonic() - performance_start_time >= performance_duration:
-                    if pool:
-                        pool.close()
-                        _pool = pool
                     if progress:
                         progress.maxval = passwords_tried
-                        progress.finish()
+                        display_progress(progress.finish)
                     elapsed = time.monotonic() - performance_start_time
                     rate = passwords_tried / elapsed if elapsed > 0 else 0
                     print("\nPerformance test completed: {:,} passwords in {:.1f}s ({:.2f} passwords/s)".format(
@@ -5242,14 +5402,19 @@ def main():
                     return (False, "Performance test completed: {:,} passwords in {:.1f}s ({:.2f} passwords/s)".format(
                         passwords_tried, elapsed, rate))
         else:  # if the for loop exits normally (without breaking)
-            if pool: pool.close()
+            password_found = False
+            for count, items in failed_batches:
+                add_unchecked_passwords(args.skip + passwords_tried + 1, items)
+                passwords_tried += count
             if progress:
                 if args.no_eta or calculated_count:
                     progress.maxval = passwords_tried  # now it's known
                 if not args.no_eta:
                     progress.widgets.pop()  # remove the ETA
-                progress.finish()
-            if pool: pool.join()  # if not found, waiting for processes to exit gracefully isn't a problem
+                display_progress(progress.finish)
+            if seeds_writer:
+                print("\nSaved", seeds_writer.count, "seeds with a valid checksum")
+            if pool: pool.close(wait=True)  # if not found, waiting for processes to exit gracefully isn't a problem
 
     # Gracefully handle any exceptions, printing the count completed so far so that it can be
     # skipped if the user restarts the same run. If the exception was expected (Ctrl-C or some
@@ -5257,43 +5422,52 @@ def main():
     # through to the autosave, otherwise re-raise the exception.
     except BaseException as e:
         handled = handle_oom() if isinstance(e, MemoryError) and passwords_tried > 0 else False
-        if not handled: print()  # move to the next line if handle_oom() hasn't already done so
-        if isinstance(e, WorkerInitializationError):
-            if pool:
-                pool.terminate()
-                pool.join()
-            # The seed writer may still be waiting for its first batch. It
-            # must not keep the interpreter alive after initialization fails.
-            if write_checked_seeds_worker is not None:
-                write_checked_seeds_worker.terminate()
-                write_checked_seeds_worker.join()
-            if worker_out_queue is not None:
-                worker_out_queue.close()
-        elif pool:
-            pool.close()
-
+        if not handled: safe_print()  # move to the next line if handle_oom() hasn't already done so
+        if isinstance(e, worker_pool.InitializationError):
+            e = WorkerInitializationError(str(e))
         skip_notice = get_skip_notice()
-        print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
+        safe_print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice, file=sys.stderr)
         if sys.stdout.isatty() ^ sys.stderr.isatty():  # if they're different, print to both to be safe
-            print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice)
+            safe_print("Interrupted after finishing password #", args.skip + passwords_tried, skip_notice)
+        if isinstance(e, (batch_check.CheckingError, worker_pool.PoolError)):
+            safe_print("\nError: the search can't continue.", e, file=sys.stderr)
+            result_notices.append("The search can't continue. " + str(e))
+            handled = True
+        if unchecked_passwords.get_notice():
+            safe_print("\nWarning:", unchecked_passwords.get_notice(), file=sys.stderr)
 
-        if not handled and not isinstance(e, KeyboardInterrupt): raise
-        password_found = None  # neither False nor True -- unknown
+        # (if this happened just after the password was found, it's still the result)
+        if password_found is False:
+            if pool and pool.match:
+                password_found = pool.match.value.found
+                result_notices.extend(pool.match.value.dump_errors)
+            else:
+                if not handled and not isinstance(e, KeyboardInterrupt):
+                    if l_savestate:
+                        finish_autosave(args.skip + passwords_tried)
+                    raise e
+                password_found = None  # neither False nor True -- unknown
     finally:
+        # Now the result is known, so don't wait for the workers (one of them might be blocked)
+        if pool:
+            pool.close()
+        if seeds_writer:
+            seeds_writer.close()
         if windows_handler_routine:
             SetConsoleCtrlHandler(windows_handler_routine, False)
 
     # Autosave the final state (for all non-error cases -- we're shutting down (e.g. Ctrl-C or a
     # reboot), the password was found, or the search was exhausted -- or for handled out-of-memory)
     if l_savestate:
-        do_autosave(args.skip + passwords_tried)
-        autosave_file.close()
+        finish_autosave(args.skip + passwords_tried)
 
-    if worker_out_queue is not None:
-        worker_out_queue.close()
-
-    global searchfailedtext
-    return (password_found, searchfailedtext if password_found is False else None)
+    if password_found is not False:
+        return password_found, None
+    unchecked_passwords.ignored_lines = passwordlist_ignored_lines
+    notice = unchecked_passwords.get_notice()
+    if notice:  # don't claim that everything has been checked
+        return False, incompletesearchtext + "\n" + notice
+    return False, searchfailedtext
 
 
 # The wallet classes live in the per-family modules re-exported by wallets.py;

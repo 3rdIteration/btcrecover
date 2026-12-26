@@ -237,6 +237,10 @@ class WalletElectrum1(WalletBase):
         for count, mnemonic_ids in enumerate(mnemonic_ids_list, 1):
             # In the event that a tokenlist based recovery is happening, convert the list from string sback to ints
             if (type(mnemonic_ids[0]) == str):
+                unknown_word = next((word for word in mnemonic_ids if word not in self._words), None)
+                if unknown_word is not None:
+                    btcrpass.skip_invalid(count, mnemonic_ids, "the word '{}' isn't in the word list".format(unknown_word))
+                    continue
                 mnemonic_ids = [self._words.index(word) for word in mnemonic_ids]
 
             # Compute the binary seed from the word list the Electrum1 way

@@ -28,6 +28,15 @@ from . import _engine
 from ._engine import *  # noqa: F401,F403 -- stable helpers/constants/modules
 from ._engine import register_selectable_wallet_class
 
+class ValidSeedsQueue(object):
+    """Where wallets put the seeds with a valid checksum if these should just be saved (--savevalidseeds).
+    This isn't a real queue any longer, instead they become a part of the result of a batch."""
+
+    @staticmethod
+    def put(mnemonic_ids):
+        btcrpass.save_valid_seed(mnemonic_ids)
+
+
 ############### WalletBase ###############
 
 # Methods common to most wallets, but overridden by WalletEthereum
@@ -38,6 +47,7 @@ class WalletBase(object):
     pre_start_benchmark = False
     _skip_worker_checksum = False
     _savevalidseeds = False
+    worker_out_queue = ValidSeedsQueue
 
     def __init__(self, loading = False):
         if not hashlib_ripemd160_available:

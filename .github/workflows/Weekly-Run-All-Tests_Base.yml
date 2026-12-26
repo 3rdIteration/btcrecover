@@ -87,7 +87,7 @@ jobs:
         VERSION: ""
       run: |
         brew install "python$VERSION" "python-tk$VERSION"
-        "$(brew --prefix "python$VERSION")/libexec/bin/python3" -m venv venv
+        "$(brew --prefix "python$VERSION")/libexec/bin/python" -m venv venv
     - name: Install dependencies
       run: |
         source venv/bin/activate

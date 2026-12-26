@@ -38,8 +38,9 @@ class WalletEthKeystore(object):
     _dump_privkeys_file = None
 
     # This just dumps the wallet private keys
+    @wallet_dump.reports_errors
     def dump_privkeys(self, correct_password):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             logfile.write("Private Keys (For copy/paste) are below...\n")
             key = eth_keyfile.decode_keyfile_json(self.wallet_json, correct_password)
             logfile.write("0x" + key.hex())
@@ -296,11 +297,13 @@ class WalletImtokenKeystore(WalletEthKeystore):
         self._precompute()
         return self
 
+    @wallet_dump.reports_errors
     def dump_privkeys(self, correct_password):
-        with open(self._dump_privkeys_file, 'a') as logfile:
-            try:
-                key = eth_keyfile.decode_keyfile_json(self.wallet_json, correct_password)
-                logfile.write("BIP39 Root Key (For copy/paste) is below...\n")
-                logfile.write(key.decode())
-            except:
-                print("WARNING KEY DUMP FAILED: Found correct password but can't decode wallet XPRV, try running BTCRecover with identity.json from the imtoken data folder")
+        try:
+            key = eth_keyfile.decode_keyfile_json(self.wallet_json, correct_password).decode()
+        except Exception as e:
+            raise wallet_dump.DumpError("can't decode the wallet's XPRV, try running BTCRecover with"
+                                        " identity.json from the imtoken data folder") from e
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
+            logfile.write("BIP39 Root Key (For copy/paste) is below...\n")
+            logfile.write(key)

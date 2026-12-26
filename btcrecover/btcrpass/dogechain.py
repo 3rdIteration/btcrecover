@@ -26,6 +26,7 @@ reassigned at runtime are always read as ``_engine.<name>``.
 """
 
 from ._wallet_common import *  # noqa: F401,F403
+from . import possible_passwords
 
 ############### Dogechain.info ###############
 
@@ -60,6 +61,7 @@ class WalletDogechain(object):
         return decrypted[:-padding] if 1 <= padding <= 16 and re.search(
             self.matchStrings, decrypted) else None
 
+    @wallet_dump.reports_errors
     def decrypt_wallet(self, password):
         # Can't decrypt or dump an extract in any meaninful way...
         if self._using_extract:
@@ -72,16 +74,13 @@ class WalletDogechain(object):
         if self.aes_cipher == "AES-CBC":
             data = self.decrypt(password)
             if data is None:
-                return
+                raise wallet_dump.DumpError("it can't be decrypted completely")
         else:  # AES-GCM
             passwordSHA256 = hashlib.sha256(password).digest()
             passwordbase64 = base64.b64encode(passwordSHA256)
             key = hashlib.pbkdf2_hmac('sha256', passwordbase64, self.salt, self._iter_count, 32)
-            try:
-                data = AES.new(key, AES.MODE_GCM, self.iv).decrypt_and_verify(
-                    self._encrypted_wallet, self.aes_auth_tag)
-            except ValueError:
-                return
+            data = AES.new(key, AES.MODE_GCM, self.iv).decrypt_and_verify(
+                self._encrypted_wallet, self.aes_auth_tag)
 
         # Load and parse the now-decrypted wallet
         self._wallet_json = json.loads(data)
@@ -92,13 +91,15 @@ class WalletDogechain(object):
             self.dump_privkeys()
 
     # This just dumps the wallet json as-is (regardless of whether the keys have been decrypted
+    @wallet_dump.reports_errors
     def dump_wallet(self):
-        with open(self._dump_wallet_file, 'a') as logfile:
+        with open(self._dump_wallet_file, 'a', encoding="utf_8") as logfile:
             logfile.write(json.dumps(self._wallet_json, indent=4))
 
     # This just dumps the wallet private keys
+    @wallet_dump.reports_errors
     def dump_privkeys(self):
-        with open(self._dump_privkeys_file, 'a') as logfile:
+        with open(self._dump_privkeys_file, 'a', encoding="utf_8") as logfile:
             logfile.write("Private Keys (For copy/paste) are below...\n")
             for key in self._wallet_json['keys']:
                 try:
@@ -187,76 +188,31 @@ class WalletDogechain(object):
         return "{:,} PBKDF2-SHA256 iterations".format(self._iter_count or 10)
 
     def init_logfile(self):
-        with open(self._possible_passwords_file, 'a') as logfile:
-            logfile.write(
-                "\n\n" +
-                datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " New Recovery Started...\n" +
-                "This file contains passwords and blocks from passwords which `may` not exactly match those that "
-                "BTCRecover searches for by default. \n\n"
-                "Examples of successfully decrypted blocks will not just be random characters, "
-                "some examples of what correctly decryped blocks logs look like are:\n\n"
-                "Possible Password ==>btcr-test-password<== in Decrypted Block ==>{\n\"guid\" : \"9bb<==\n"
-                "Possible Password ==>testblockchain<== in Decrypted Block ==>{\"address_book\":<==\n"
-                "Possible Password ==>btcr-test-password<== in Decrypted Block ==>{\"tx_notes\":{},\"\n"
-                "Possible Password ==>Testing123!<== in Decrypted Block ==>{\"double_encrypt<==\n"
-                "\n"
-                "Note: The markers ==> and <== are not part of either your password or the decrypted block...\n\n"
-                "If the password works and was not correctly found, or your wallet detects a false positive, please report the decrypted block data at "
-                "https://github.com/3rdIteration/btcrecover/issues/\n\n")
-        print("* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *")
-        print("*                     Note for dogechain.info Wallets...                *")
-        print("*                                                                       *")
-        print("*   Writing all `possibly matched` and fully matched Passwords &        *")
-        print("*   Decrypted blocks to ", self._possible_passwords_file)
-        print("*   This can be disabled with the --disablesavepossiblematches argument *")
-        print("* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *")
-        print()
+        possible_passwords.start_log(self, "dogechain.info", (
+            ("btcr-test-password", "{\n\"guid\" : \"9bb"),
+            ("testblockchain", "{\"address_book\":"),
+            ("btcr-test-password", "{\"tx_notes\":{},\""),
+            ("Testing123!", "{\"double_encrypt"),
+        ))
 
     # A bit fragile because it assumes that some specific text is in the first encrypted block,
     def check_decrypted_block(self, unencrypted_block, password):
-        if unencrypted_block[0] == ord("{"):
-            if b'"' in unencrypted_block[
-                       :4]:  # If it really is a json wallet fragment, there will be a double quote in there within the first few characters...
-                try:
-                    # Try to decode the decrypted block to ascii, this will pretty much always fail on anything other
-                    # than the correct password
-                    unencrypted_block.decode("ascii")
-                    if self._savepossiblematches:
-                        with open(self._possible_passwords_file, 'a') as logfile:
-                            logfile.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +
-                                          " Possible Password ==>" +
-                                          password.decode("utf_8") +
-                                          "<== in Decrypted Block ==>" +
-                                          unencrypted_block.decode("ascii") +
-                                          "<==\n")
-                except UnicodeDecodeError:
-                    pass
+        if unencrypted_block[0] not in b"{":
+            return False
+        # This is pretty much always only the case for the correct password
+        is_ascii = unencrypted_block.isascii()
 
-            # Return True if
-            if re.search(self.matchStrings, unencrypted_block):
-                if not self._savepossiblematches:
-                    return unencrypted_block.isascii()
-                else:
-                    try:
-                        with open('possible_passwords.log', 'a') as logfile:
-                            logfile.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +
-                                          " Found Password ==>" +
-                                          password.decode("utf_8") +
-                                          "<== in Decrypted Block ==>" +
-                                          unencrypted_block.decode("ascii") +
-                                          "<==\n")
-                            return True  # Only return true if we can successfully decode the block in to ascii
+        # If it really is a json wallet fragment, there will be a double quote in there within the first few characters...
+        if is_ascii and b'"' in unencrypted_block[:4]:
+            possible_passwords.log_match(self, "Possible Password", password, unencrypted_block)
 
-                    except UnicodeDecodeError:  # Likely a false positive if we can't...
-                        with open('possible_passwords.log', 'a') as logfile:
-                            logfile.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +
-                                          " Found Likely False Positive Password (with non-Ascii characters in decrypted block) ==>" +
-                                          password.decode("utf_8") +
-                                          "<== in Decrypted Block ==>" +
-                                          unencrypted_block.decode("utf-8", "ignore") +
-                                          "<==\n")
-
-        return False
+        if not re.search(self.matchStrings, unencrypted_block):
+            return False
+        possible_passwords.log_match(
+            self, "Found Password" if is_ascii else
+            "Found Likely False Positive Password (with non-Ascii characters in decrypted block)",
+            password, unencrypted_block)
+        return is_ascii
 
     def return_verified_password_or_false(self, passwords):  # dogechain.info Main Password
         return self._return_verified_password_or_false_opencl(passwords) if (not isinstance(self.opencl_algo, int)) \

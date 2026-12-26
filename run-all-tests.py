@@ -74,6 +74,7 @@ if __name__ == "__main__":
         test_opencl_hashes,
         test_password_count,
         test_passwords,
+        test_robustness,
         test_slip39_opencl,
         test_worker_initialization,
     )
@@ -261,6 +262,10 @@ if __name__ == "__main__":
 
     print("\n** Testing every wallet type with generated wallets **")
     results = main(test_generated_wallets, exit=False, buffer=not args.no_buffer).result
+    accumulate_results(results)
+
+    print("\n** Testing that searches survive problems **")
+    results = main(test_robustness, exit=False, buffer=not args.no_buffer).result
     accumulate_results(results)
 
     if is_coincurve_loadable:
