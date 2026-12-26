@@ -174,7 +174,7 @@ For more information, see the relevant issue on the OpenSSL Github repository: <
 
 Video Demo of Installing BTCRecover in MacOS: <https://youtu.be/PMxkf4VYnkk>
 
-MacOS doesn't ship with Python3 and if you run Python3 on a stock install, will install the dev tools and a very old version of Python3... Rather than use that, we will use Python 3.13 installed via Brew. These exact steps are run as part of BTCRecover's automatic tests.
+The `python3` command that Apple provides (as part of its Command Line Tools) is Python 3.9, which is too old for BTCRecover. Rather than use that, we will use Python 3.13 installed via Brew. These exact steps are run as part of BTCRecover's automatic tests.
 
 1) [Install brew via instructions at brew.sh](https://brew.sh)
    
@@ -182,9 +182,9 @@ The Install command is:
 
     /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-**Then after that has completed, follow the "next steps" instructions too.**
+**Then after that has completed, follow the "next steps" instructions too.** They add Homebrew to `~/.zprofile`. If the `brew` command still isn't found after that, open a new terminal window or run:
 
-    source ~/.zshrc
+    source ~/.zprofile
    
 2) Install Python 3.13
 
