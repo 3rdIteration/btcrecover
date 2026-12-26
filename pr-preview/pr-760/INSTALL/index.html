@@ -2897,13 +2897,13 @@ public-key derivation (see <a href="#secp256k1-backends">secp256k1 Backends</a>)
 <p>For more information, see the relevant issue on the OpenSSL Github repository: <a href="https://github.com/openssl/openssl/issues/16994">https://github.com/openssl/openssl/issues/16994</a></p>
 <h3 id="macos">MacOS</h3>
 <p>Video Demo of Installing BTCRecover in MacOS: <a href="https://youtu.be/PMxkf4VYnkk">https://youtu.be/PMxkf4VYnkk</a></p>
-<p>MacOS doesn't ship with Python3 and if you run Python3 on a stock install, will install the dev tools and a very old version of Python3... Rather than use that, we will use Python 3.13 installed via Brew. These exact steps are run as part of BTCRecover's automatic tests.</p>
+<p>The <code>python3</code> command that Apple provides (as part of its Command Line Tools) is Python 3.9, which is too old for BTCRecover. Rather than use that, we will use Python 3.13 installed via Brew. These exact steps are run as part of BTCRecover's automatic tests.</p>
 <p>1) <a href="https://brew.sh">Install brew via instructions at brew.sh</a></p>
 <p>The Install command is:  </p>
 <div class="highlight"><pre><span></span><code>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 </code></pre></div>
-<p><strong>Then after that has completed, follow the "next steps" instructions too.</strong></p>
-<div class="highlight"><pre><span></span><code>source ~/.zshrc
+<p><strong>Then after that has completed, follow the "next steps" instructions too.</strong> They add Homebrew to <code>~/.zprofile</code>. If the <code>brew</code> command still isn't found after that, open a new terminal window or run:</p>
+<div class="highlight"><pre><span></span><code>source ~/.zprofile
 </code></pre></div>
 <p>2) Install Python 3.13</p>
 <p>The Install command is:</p>

@@ -2683,8 +2683,10 @@ runs don't each probe the GPU.
 Set <code>BTCRECOVER_SKIP_GPU_TESTS=1</code> to skip GPU tests when the card is occupied.
 Add <code>--every-length</code> (or set <code>BTCRECOVER_TEST_EVERY_LENGTH=1</code>) to test every type of
 wallet with every password length up to 257 bytes, e.g. on a new type of GPU. This takes
-much longer, as slow wallets are normally only tested with the most error-prone lengths.
-On a free GPU, unset it and run <code>python run-all-tests.py --no-pause</code>; the new
+much longer, as slow wallets are normally only tested with the most error-prone lengths:
+the full run took 2 hours 13 minutes on an Apple M1 and 2 hours 34 minutes on an AMD
+Radeon 8060S.
+On a free GPU, unset <code>BTCRECOVER_SKIP_GPU_TESTS</code> and run <code>python run-all-tests.py --no-pause</code>; the new
 Blockchain.com v5 test can also be run alone with
 <code>python -m unittest btcrecover.test.test_passwords.TestBlockchainV5 -v</code>.</p>
 <h3 id="cuda-acceleration-for-bip38-nvidia">CUDA Acceleration for BIP38 (NVIDIA)</h3>
