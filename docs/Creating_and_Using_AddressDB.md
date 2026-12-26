@@ -76,6 +76,8 @@ These figures are for an AddressDB with 1.4 billion addresses, which by itself n
 
 Leave some RAM free for everything else that's running. If the filter doesn't fit then searches become extremely slow.
 
+A computer with 8 GB of RAM is enough for the full Bitcoin AddressDB. This was tested on a Mac mini (M1, 8 GB) without NumPy: creating the filter took 6 minutes and used 0.5 GB of RAM, and loading it after that takes less than 10 seconds.
+
 Filters work with standard and [multiple](#using-multiple-addressdbs) AddressDBs, but not with compact or compressed ones, which need more RAM.
 
 ## Compact AddressDBs
@@ -220,6 +222,7 @@ This needs about 3 GB of RAM, and some temporary disk space (use `--temp-dir` to
 | Snapshot            | Size     | Time (from an HDD) | Accounts    | AddressDB | Filter (RAM needed to use it) |
 | --------------------|---------:|-------------------:|------------:|----------:|------------------------------:|
 | Ethereum (Dec 2026) | 1.27 TB  | 2 hours 20 minutes | 440 million | 8.6 GB    | 1.5 GB                        |
+| Ethereum (Dec 2026) and the list from BigQuery | 1.27 TB | 3 hours | 552 million | 8.6 GB | 1.8 GB |
 
 You can then check it using the lists for ETH and BSC in the `addressdb-checklists` folder, see [Checking/Validating AddressDBs](#checkingvalidating-addressdbs).
 

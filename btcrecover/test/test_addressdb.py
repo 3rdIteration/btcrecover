@@ -322,6 +322,17 @@ class TestLoadAddressDBs(AddressDBTestCase):
                              (guess, 1) if expected else (False, 1))
 
 
+class TestInvalidAddress(unittest.TestCase):
+    def test_without_modified_bitcoinlib(self):
+        # check-address-db.py tries Ethereum addresses as other types first, so this mustn't display anything
+        output = io.StringIO()
+        with mock.patch("btcrecover.btcrseed._base.bundled_bitcoinlib_mod_available", False), \
+                contextlib.redirect_stdout(output):
+            with self.assertRaisesRegex(ValueError, "invalid address.*bitcoinlib"):
+                btcrseed.WalletBase._addresses_to_hash160s(["0x72343f2806428dbbc2C11a83A1844912184b4243"])
+        self.assertEqual(output.getvalue(), "")
+
+
 class TestAddressDBOption(unittest.TestCase):
 
     def test_option(self):

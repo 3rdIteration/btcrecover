@@ -115,11 +115,12 @@ class WalletBase(object):
                                     hash160 = binascii.unhexlify(encoding_mod.addr_bech32_to_pubkeyhash(address, prefix=None,  include_witver=False, as_hex=True))
                                 except Exception:
                                     hash160 = None
-                        else:
-                            print("Address not valid and unable to load modified bitcoinlib on this platform...")
 
             if hash160 is None:
-                raise ValueError("invalid address: " + address)
+                message = "invalid address: " + address
+                if not bundled_bitcoinlib_mod_available:
+                    message += " (or its type isn't supported, as the modified bitcoinlib can't be loaded)"
+                raise ValueError(message)
             hash160s.add(hash160)
         return hash160s
 
